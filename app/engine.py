@@ -509,7 +509,7 @@ class CombatEngine:
         logs.append(CombatLog(
             phase="select",
             actor=state.name,
-            action=f"选择【{skill.name}】",
+            action=f"选择「{skill.name}」",
             details={
                 "消耗变值": round(cost_bian, 2),
                 "消耗气": round(cost_qi, 0),
@@ -534,7 +534,7 @@ class CombatEngine:
                 phase="select",
                 actor=state.name,
                 action="变招锁定",
-                details={"原因": f"【{skill.name}】效果"}
+                details={"原因": f"「{skill.name}」效果"}
             ))
         
         return state, logs
@@ -558,7 +558,7 @@ class CombatEngine:
             logs.append(CombatLog(
                 phase="effect",
                 actor=state.name,
-                action=f"获得增益【{effect.name}】",
+                action=f"获得增益「{effect.name}」",
                 details={"value": buff['value']}
             ))
         

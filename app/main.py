@@ -1,6 +1,6 @@
 """
 剑之心 (SwordHeart) - FastAPI 主入口 v2.1
-修复文件查找逻辑，支持交替选招机制
+修复交替选招机制，严格控制行动顺序
 """
 
 import asyncio
@@ -60,12 +60,14 @@ class InitCombatRequest(BaseModel):
 class SelectMoveRequest(BaseModel):
     skill_id: str
     actor: str  # "player" or "enemy"
+    current_actor: str  # 前端认为的当前行动者
     player_state: Dict[str, Any]
     enemy_state: Dict[str, Any]
 
 
 class ConfirmMovesRequest(BaseModel):
     actor: str  # "player" or "enemy"
+    current_actor: str  # 前端认为的当前行动者
     player_state: Dict[str, Any]
     enemy_state: Dict[str, Any]
 
@@ -320,7 +322,7 @@ async def get_file_content(file_type: str, file_id: str):
                 "content": content,
                 "path": str(file_path),
                 "filename": file_path.name,
-                "file_id": file_path.stem  # 实际文件名（不含扩展名）
+                "file_id": file_path.stem
             }
         
         elif file_type == "skill":
@@ -486,7 +488,7 @@ async def delete_file(file_type: str, file_id: str):
 
 
 # ============================================================
-# 战斗接口 v2.1 - 交替选招机制
+# 战斗接口 v2.1 - 严格交替选招机制
 # ============================================================
 @app.post("/api/combat/init")
 async def init_combat(request: InitCombatRequest):
@@ -516,7 +518,7 @@ async def init_combat(request: InitCombatRequest):
         "enemy": enemy_state.to_dict(),
         "player_skills": player_skills,
         "enemy_skills": enemy_skills,
-        "current_actor": first_actor,  # "player" or "enemy"
+        "current_actor": first_actor,  # 谁先手
         "round": 1,
         "phase": "prepare"
     }
@@ -524,12 +526,25 @@ async def init_combat(request: InitCombatRequest):
 
 @app.post("/api/combat/select_move")
 async def select_move(request: SelectMoveRequest):
-    """选择招式（交替选招）"""
+    """
+    选择招式（真正的交替选招）
+    关键：选1招后立即切换行动者
+    """
     try:
         from .engine import SelectedMove
         
-        # 确定当前行动者
         actor = request.actor
+        current_actor = request.current_actor
+        
+        # ❗ 验证：只有当前行动者才能选招
+        if actor != current_actor:
+            return {
+                "success": False,
+                "error": f"现在不是你的回合（当前行动者: {current_actor}）",
+                "player": request.player_state,
+                "enemy": request.enemy_state,
+                "current_actor": current_actor
+            }
         
         # 重建状态
         player_state = _rebuild_combatant_state(request.player_state)
@@ -555,7 +570,8 @@ async def select_move(request: SelectMoveRequest):
                 "success": False,
                 "error": reason,
                 "player": player_state.to_dict(),
-                "enemy": enemy_state.to_dict()
+                "enemy": enemy_state.to_dict(),
+                "current_actor": current_actor
             }
         
         # 选择招式
@@ -575,13 +591,24 @@ async def select_move(request: SelectMoveRequest):
         player_skills = combat_engine.get_available_skills(player_state, player_char)
         enemy_skills = combat_engine.get_available_skills(enemy_state, enemy_char)
         
+        # ❗❗❗ 关键改动：选招后立即切换行动者
+        next_actor = "enemy" if actor == "player" else "player"
+        
+        # 检查对方是否已经锁定（变值耗尽或已确定）
+        opponent_state = enemy_state if actor == "player" else player_state
+        if opponent_state.confirmed or opponent_state.bian < 0.5:
+            # 对方已锁定，继续当前玩家行动
+            next_actor = actor
+        
         return {
             "success": True,
             "player": player_state.to_dict(),
             "enemy": enemy_state.to_dict(),
             "player_skills": player_skills,
             "enemy_skills": enemy_skills,
-            "logs": [log.to_dict() for log in logs]
+            "logs": [log.to_dict() for log in logs],
+            "current_actor": next_actor,  # ❗ 立即切换行动者
+            "both_locked": player_state.confirmed and enemy_state.confirmed
         }
     
     except Exception as e:
@@ -593,9 +620,23 @@ async def select_move(request: SelectMoveRequest):
 
 @app.post("/api/combat/confirm")
 async def confirm_moves(request: ConfirmMovesRequest):
-    """确定出招"""
+    """
+    确定出招（标记不再选招）
+    确认后也要切换行动者（除非双方都已确定）
+    """
     try:
         actor = request.actor
+        current_actor = request.current_actor
+        
+        # ❗ 验证：只有当前行动者才能确认
+        if actor != current_actor:
+            return {
+                "success": False,
+                "error": f"现在不是你的回合（当前行动者: {current_actor}）",
+                "player": request.player_state,
+                "enemy": request.enemy_state,
+                "current_actor": current_actor
+            }
         
         player_state = _rebuild_combatant_state(request.player_state)
         enemy_state = _rebuild_combatant_state(request.enemy_state)
@@ -608,13 +649,20 @@ async def confirm_moves(request: ConfirmMovesRequest):
         # 检查双方是否都已确定
         both_confirmed = player_state.confirmed and enemy_state.confirmed
         
+        # ❗ 关键逻辑：确定后切换到对方（除非双方都已确定）
+        if both_confirmed:
+            next_actor = current_actor  # 双方都确定，保持不变，等待判定
+        else:
+            next_actor = "enemy" if actor == "player" else "player"
+        
         return {
             "success": True,
             "player": player_state.to_dict(),
             "enemy": enemy_state.to_dict(),
             "logs": [log.to_dict() for log in logs],
             "both_confirmed": both_confirmed,
-            "ready_for_judgment": both_confirmed
+            "ready_for_judgment": both_confirmed,
+            "current_actor": next_actor  # ❗ 切换行动者
         }
     
     except Exception as e:
@@ -699,7 +747,7 @@ async def execute_judgment(request: ExecuteJudgmentRequest):
             "logs": [log.to_dict() for log in logs],
             "battle_end": battle_end,
             "winner": winner,
-            "next_first_actor": next_first_actor
+            "next_first_actor": next_first_actor  # ❗ 下回合谁先手
         }
     
     except Exception as e:

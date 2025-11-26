@@ -130,9 +130,11 @@
                             <span class="font-bold text-blue-400">{{ player?.name }}</span>
                             <div class="flex items-center gap-2">
                                 <span v-if="currentActor === 'player'" 
-                                    class="text-xs px-2 py-1 bg-blue-500 rounded turn-active">选招中</span>
+                                    class="text-xs px-2 py-1 bg-blue-500 rounded turn-active">🎯 你的回合</span>
                                 <span v-else-if="playerState?.confirmed" 
-                                    class="text-xs px-2 py-1 bg-green-600 rounded">已确定</span>
+                                    class="text-xs px-2 py-1 bg-green-600 rounded">✓ 已确定</span>
+                                <span v-else
+                                    class="text-xs px-2 py-1 bg-gray-600 rounded">等待中</span>
                                 <span class="text-xs text-gray-400">先机: {{ playerState?.initiative || 0 }}</span>
                             </div>
                         </div>
@@ -195,9 +197,11 @@
                             <span class="font-bold text-red-400">{{ enemy?.name }}</span>
                             <div class="flex items-center gap-2">
                                 <span v-if="currentActor === 'enemy'" 
-                                    class="text-xs px-2 py-1 bg-red-500 rounded turn-active">选招中</span>
+                                    class="text-xs px-2 py-1 bg-red-500 rounded turn-active">🎯 敌人回合</span>
                                 <span v-else-if="enemyState?.confirmed" 
-                                    class="text-xs px-2 py-1 bg-green-600 rounded">已确定</span>
+                                    class="text-xs px-2 py-1 bg-green-600 rounded">✓ 已确定</span>
+                                <span v-else
+                                    class="text-xs px-2 py-1 bg-gray-600 rounded">等待中</span>
                                 <span class="text-xs text-gray-400">先机: {{ enemyState?.initiative || 0 }}</span>
                             </div>
                         </div>
@@ -271,7 +275,7 @@
                     <div v-if="currentActor === 'player' && !playerState?.confirmed && playerState?.selected_moves?.length" class="mt-3">
                         <button @click="confirmMoves('player')" 
                             class="w-full py-2 bg-blue-600 hover:bg-blue-500 rounded font-bold text-sm">
-                            确定出招 →
+                            ✓ 确定出招
                         </button>
                     </div>
                 </div>
@@ -343,17 +347,22 @@
                 </div>
             </div>
 
-            <!-- 底部：招式选择（当前行动者才能选） -->
+            <!-- 底部：招式选择（严格1对1交替） -->
             <div v-if="!battleEnd && battlePhase === 'prepare'" 
                 class="bg-gray-800 border-t border-gray-700 p-3">
                 <div class="max-w-5xl mx-auto">
-                    <!-- 玩家选招 -->
+                    <!-- 玩家选招 - 只有轮到玩家才显示 -->
                     <div v-if="currentActor === 'player' && !playerState?.confirmed">
                         <div class="flex items-center justify-between mb-2">
-                            <h3 class="text-sm font-bold text-amber-400">选择招式 (你的回合)</h3>
+                            <h3 class="text-sm font-bold text-amber-400">🎯 你的回合 - 选择一个招式</h3>
                             <div class="text-xs text-gray-400">
                                 变: <span class="text-cyan-400">{{ playerState?.bian?.toFixed(1) }}</span> |
-                                气: <span class="text-purple-400">{{ playerState?.qi }}</span>
+                                气: <span class="text-purple-400">{{ playerState?.qi }}</span> |
+                                <button @click="confirmMoves('player')" 
+                                    v-if="playerState?.selected_moves?.length > 0"
+                                    class="ml-2 px-3 py-1 bg-blue-600 hover:bg-blue-500 rounded text-xs">
+                                    ✓ 确定出招
+                                </button>
                             </div>
                         </div>
                         <div class="grid grid-cols-6 gap-2">
@@ -374,27 +383,45 @@
                                 </div>
                             </div>
                         </div>
+                        <div class="text-center text-xs text-gray-500 mt-2">
+                            💡 选择1个招式后将轮到敌人 | 或点击"确定出招"提前结束选招
+                        </div>
                     </div>
                     
-                    <!-- 敌人行动提示 -->
+                    <!-- 敌人行动提示 - 轮到敌人时显示 -->
                     <div v-else-if="currentActor === 'enemy' && !enemyState?.confirmed" class="text-center py-4">
-                        <div class="text-red-400 animate-pulse">敌人正在选招...</div>
-                        <button @click="enemyAISelect" class="mt-2 px-4 py-2 bg-red-600 hover:bg-red-500 rounded text-sm">
-                            敌人出招
+                        <div class="text-red-400 mb-3 text-lg">🎯 敌人回合</div>
+                        <div class="text-gray-400 text-sm mb-3">敌人正在思考下一步行动...</div>
+                        <button @click="enemyAISelect" 
+                            class="px-6 py-2 bg-red-600 hover:bg-red-500 rounded font-bold">
+                            ⚔️ 敌人行动 (AI)
                         </button>
                     </div>
                     
                     <!-- 双方都已确定 -->
                     <div v-else-if="playerState?.confirmed && enemyState?.confirmed" class="text-center py-4">
-                        <div class="text-amber-400 mb-2">双方均已确定出招！</div>
-                        <button @click="executeJudgment" class="px-6 py-2 bg-amber-600 hover:bg-amber-500 rounded font-bold">
-                            ⚔️ 执行判定
+                        <div class="text-amber-400 mb-3 text-lg">⚔️ 双方均已锁定，准备判定！</div>
+                        <div class="text-gray-400 text-sm mb-3">
+                            {{ playerState?.name }}: {{ playerState?.selected_moves?.length }} 招 | 
+                            {{ enemyState?.name }}: {{ enemyState?.selected_moves?.length }} 招
+                        </div>
+                        <button @click="executeJudgment" class="px-8 py-3 bg-amber-600 hover:bg-amber-500 rounded-lg font-bold text-lg">
+                            ⚡ 执行判定
                         </button>
                     </div>
                     
                     <!-- 等待对方 -->
                     <div v-else class="text-center py-4 text-gray-400">
-                        等待{{ currentActor === 'player' ? '你' : '敌人' }}行动...
+                        <div class="text-lg mb-2">⏳ 等待{{ currentActor === 'player' ? '你' : '敌人' }}行动...</div>
+                        <div class="text-sm">
+                            <span :class="playerState?.confirmed ? 'text-green-400' : 'text-gray-500'">
+                                {{ playerState?.confirmed ? '✓ 你已锁定' : '○ 等待你行动' }}
+                            </span>
+                            <span class="mx-2">|</span>
+                            <span :class="enemyState?.confirmed ? 'text-green-400' : 'text-gray-500'">
+                                {{ enemyState?.confirmed ? '✓ 敌人已锁定' : '○ 等待敌人行动' }}
+                            </span>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -418,7 +445,7 @@
             const battleEnd = ref(false);
             const winner = ref(null);
             
-            // 当前行动者
+            // ❗ 当前行动者（关键变量）
             const currentActor = ref('player'); // 'player' or 'enemy'
             
             // 数据
@@ -487,7 +514,7 @@
                         enemyState.value = data.enemy;
                         playerSkills.value = data.player_skills;
                         enemySkills.value = data.enemy_skills;
-                        currentActor.value = data.current_actor;
+                        currentActor.value = data.current_actor;  // ❗ 设置先手
                         
                         gamePhase.value = 'battle';
                         battlePhase.value = 'prepare';
@@ -501,8 +528,14 @@
                             phase: 'start',
                             actor: '系统',
                             action: `战斗开始！${player.value.name} VS ${enemy.value.name}`,
-                            details: { '先手': data.current_actor === 'player' ? player.value.name : enemy.value.name }
+                            details: { 
+                                '先手': data.current_actor === 'player' ? player.value.name : enemy.value.name,
+                                '玩家先机': playerState.value.initiative,
+                                '敌人先机': enemyState.value.initiative
+                            }
                         });
+                        
+                        scrollToBottom();
                     }
                 } catch (e) {
                     console.error('Start battle error:', e);
@@ -510,7 +543,11 @@
             };
             
             const selectMove = async (actor, skillId) => {
-                if (actor !== currentActor.value) return;
+                // ❗ 前端验证：只有当前行动者才能选招
+                if (actor !== currentActor.value) {
+                    console.warn('不是你的回合！');
+                    return;
+                }
                 
                 const skill = (actor === 'player' ? playerSkills.value : enemySkills.value).find(s => s.id === skillId);
                 if (!skill?.can_use) return;
@@ -522,6 +559,7 @@
                         body: JSON.stringify({
                             skill_id: skillId,
                             actor: actor,
+                            current_actor: currentActor.value,
                             player_state: playerState.value,
                             enemy_state: enemyState.value
                         })
@@ -533,15 +571,27 @@
                         enemyState.value = data.enemy;
                         playerSkills.value = data.player_skills;
                         enemySkills.value = data.enemy_skills;
+                        currentActor.value = data.current_actor;  // ❗ 选招后立即切换行动者
                         combatLogs.value.push(...data.logs);
                         scrollToBottom();
                         
-                        // 更新敌人读招
-                        if (actor === 'enemy') {
-                            await readEnemyMoves();
+                        console.log('Selected! Next actor:', data.current_actor);
+                        
+                        // 如果双方都已锁定，显示提示
+                        if (data.both_locked) {
+                            combatLogs.value.push({
+                                phase: 'confirm',
+                                actor: '系统',
+                                action: '双方均已锁定，准备进入判定！',
+                                details: {}
+                            });
                         }
+                        
+                        // 更新敌人读招
+                        await readEnemyMoves();
                     } else {
                         console.warn('Select failed:', data.error);
+                        alert(data.error);
                     }
                 } catch (e) {
                     console.error('Select move error:', e);
@@ -549,12 +599,19 @@
             };
             
             const confirmMoves = async (actor) => {
+                // ❗ 前端验证
+                if (actor !== currentActor.value) {
+                    console.warn('不是你的回合！');
+                    return;
+                }
+                
                 try {
                     const res = await fetch('/api/combat/confirm', {
                         method: 'POST',
                         headers: {'Content-Type': 'application/json'},
                         body: JSON.stringify({
                             actor: actor,
+                            current_actor: currentActor.value,
                             player_state: playerState.value,
                             enemy_state: enemyState.value
                         })
@@ -564,13 +621,17 @@
                     if (data.success) {
                         playerState.value = data.player;
                         enemyState.value = data.enemy;
+                        currentActor.value = data.current_actor;  // ❗ 确定后也切换行动者
                         combatLogs.value.push(...data.logs);
                         scrollToBottom();
                         
-                        // 切换行动者
-                        if (!data.both_confirmed) {
-                            currentActor.value = currentActor.value === 'player' ? 'enemy' : 'player';
-                        }
+                        console.log('Confirmed! Next actor:', data.current_actor, 'Both confirmed:', data.both_confirmed);
+                        
+                        // 更新敌人读招
+                        await readEnemyMoves();
+                    } else {
+                        console.warn('Confirm failed:', data.error);
+                        alert(data.error);
                     }
                 } catch (e) {
                     console.error('Confirm error:', e);
@@ -578,23 +639,23 @@
             };
             
             const enemyAISelect = async () => {
-                // 简单AI：随机选择1-3个招式，然后确定
-                const usable = enemySkills.value.filter(s => s.can_use);
-                const numMoves = Math.min(usable.length, Math.floor(Math.random() * 3) + 1);
+                // 敌人AI：根据当前回合选择动作
+                // 30% 几率确定出招，70% 几率选择一个招式
                 
-                for (let i = 0; i < numMoves; i++) {
-                    const available = enemySkills.value.filter(s => s.can_use);
-                    if (available.length === 0) break;
-                    
-                    const chosen = available[Math.floor(Math.random() * available.length)];
-                    await selectMove('enemy', chosen.id);
-                    
-                    // 30%几率提前确定
-                    if (Math.random() < 0.3) break;
+                if (Math.random() < 0.3 && enemyState.value?.selected_moves?.length > 0) {
+                    // 提前确定出招
+                    await confirmMoves('enemy');
+                } else {
+                    // 选择一个招式
+                    const usable = enemySkills.value.filter(s => s.can_use);
+                    if (usable.length > 0) {
+                        const chosen = usable[Math.floor(Math.random() * usable.length)];
+                        await selectMove('enemy', chosen.id);
+                    } else {
+                        // 没有可用招式，强制确定
+                        await confirmMoves('enemy');
+                    }
                 }
-                
-                // 确定出招
-                await confirmMoves('enemy');
             };
             
             const readEnemyMoves = async () => {
@@ -651,7 +712,7 @@
                         } else {
                             roundNum.value++;
                             battlePhase.value = 'prepare';
-                            currentActor.value = data.next_first_actor;
+                            currentActor.value = data.next_first_actor;  // ❗ 设置下回合先手
                             enemyReadResults.value = [];
                             
                             combatLogs.value.push({

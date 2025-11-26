@@ -1,0 +1,97 @@
+# ============================================================
+# 剑之心 (SwordHeart) - 基础招式集
+# ============================================================
+
+# ----------------------------------------------------------
+# 基础斩击
+# ----------------------------------------------------------
+- id: "skill_basic_slash"
+  name: "横斩"
+  type: "advance"
+  category: "基础剑法"
+  description: "最基本的横向斩击，朴实无华但实用。"
+  
+  cost_formula: "max(1, 2 - (mastery * 0.1))"
+  
+  effects:
+    - type: "damage"
+      name: "横斩伤害"
+      formula: "user.attributes.li * 0.8"
+
+# ----------------------------------------------------------
+# 快速突刺
+# ----------------------------------------------------------
+- id: "skill_swift_thrust"
+  name: "快剑突刺"
+  type: "advance"
+  category: "基础剑法"
+  description: "快速前刺，牺牲威力换取速度。"
+  
+  cost_formula: "max(1, 3 - (user.attributes.shen * 0.02) - (mastery * 0.15))"
+  
+  effects:
+    - type: "damage"
+      name: "突刺伤害"
+      formula: "user.attributes.li * 0.6 + user.attributes.shen * 0.3"
+    - type: "priority"
+      name: "先手"
+      value: 10
+
+# ----------------------------------------------------------
+# 基础拳击 (山贼专用)
+# ----------------------------------------------------------
+- id: "skill_basic_punch"
+  name: "重拳"
+  type: "advance"
+  category: "拳脚功夫"
+  description: "简单粗暴的重拳出击。"
+  
+  cost_formula: "max(1, 2 - (mastery * 0.1))"
+  
+  effects:
+    - type: "damage"
+      name: "重拳伤害"
+      formula: "user.attributes.li * 0.9"
+
+# ----------------------------------------------------------
+# 狂野挥砍 (山贼专用)
+# ----------------------------------------------------------
+- id: "skill_wild_swing"
+  name: "狂野挥砍"
+  type: "advance"
+  category: "野路子"
+  description: "不顾防守的狂野攻击，威力大但破绽明显。"
+  
+  cost_formula: "max(2, 4 - (mastery * 0.2))"
+  
+  effects:
+    - type: "damage"
+      name: "挥砍伤害"
+      formula: "user.attributes.li * 1.5"
+    - type: "debuff"
+      name: "self_defense_down"
+      target: "self"
+      description: "破绽"
+      value: -15
+      duration: 1
+
+# ----------------------------------------------------------
+# 防御姿态 (通用)
+# ----------------------------------------------------------
+- id: "skill_guard"
+  name: "防御"
+  type: "retreat"
+  category: "基础"
+  description: "摆出防御姿态，减少受到的伤害。"
+  
+  cost_formula: "1"
+  
+  effects:
+    - type: "buff"
+      name: "defense_up"
+      description: "防御姿态"
+      value: 30
+      duration: 1
+    - type: "bian_recovery"
+      name: "蓄势"
+      formula: "1"

@@ -1,0 +1,94 @@
+# ============================================================
+# 剑之心 (SwordHeart) - 太极剑法招式集
+# ============================================================
+
+# ----------------------------------------------------------
+# 揽雀尾 - 太极剑法起手式
+# ----------------------------------------------------------
+- id: "skill_taiji_guard"
+  name: "揽雀尾"
+  type: "retreat"  # 类型: advance (进), retreat (退), neutral (中)
+  category: "太极剑法"
+  description: "太极剑法起手式，以静制动，借力打力。"
+  
+  # 动态消耗公式
+  # 变量: user (发动者对象), mastery (熟练度等级)
+  cost_formula: "max(1, 4 - (user.attributes.zhi * 0.05) - (mastery * 0.2))"
+  
+  # 效果列表
+  effects:
+    - type: "damage"
+      name: "借力反击"
+      formula: "user.attributes.li * 0.5 + user.attributes.shen * 0.3"
+    - type: "buff"
+      name: "defense_up"
+      description: "防御姿态"
+      value: 20
+      duration: 2
+    - type: "momentum_shift"
+      name: "以退为进"
+      formula: "0.1"  # 小幅增加势
+
+# ----------------------------------------------------------
+# 白鹤亮翅 - 攻守兼备
+# ----------------------------------------------------------
+- id: "skill_crane_wings"
+  name: "白鹤亮翅"
+  type: "neutral"
+  category: "太极剑法"
+  description: "身形舒展如白鹤展翅，攻守一体。"
+  
+  cost_formula: "max(2, 5 - (mastery * 0.25))"
+  
+  effects:
+    - type: "damage"
+      name: "翅击"
+      formula: "user.attributes.li * 0.7 + user.attributes.jue * 0.2"
+    - type: "buff"
+      name: "dodge_up"
+      description: "闪避提升"
+      value: 15
+      duration: 1
+
+# ----------------------------------------------------------
+# 云手 - 连续防御
+# ----------------------------------------------------------
+- id: "skill_cloud_hands"
+  name: "云手"
+  type: "retreat"
+  category: "太极剑法"
+  description: "双手如行云流水，化解敌人攻势。"
+  
+  cost_formula: "max(1, 3 - (user.attributes.shen * 0.03) - (mastery * 0.15))"
+  
+  effects:
+    - type: "buff"
+      name: "defense_up"
+      description: "云手防御"
+      value: 35
+      duration: 2
+    - type: "heal"
+      name: "调息"
+      formula: "user.attributes.ti * 0.1"
+
+# ----------------------------------------------------------
+# 野马分鬃 - 进攻型招式
+# ----------------------------------------------------------
+- id: "skill_wild_horse"
+  name: "野马分鬃"
+  type: "advance"
+  category: "太极剑法"
+  description: "如野马奔腾，势不可挡的进攻招式。"
+  
+  cost_formula: "max(3, 6 - (mastery * 0.3))"
+  
+  effects:
+    - type: "damage"
+      name: "分鬃斩"
+      formula: "user.attributes.li * 1.2 + user.attributes.shen * 0.4"
+    - type: "debuff"
+      name: "defense_down"
+      target: "enemy"
+      description: "破防"
+      value: 10
+      duration: 1

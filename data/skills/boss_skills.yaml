@@ -1,0 +1,95 @@
+# ============================================================
+# 剑之心 (SwordHeart) - BOSS专属招式
+# ============================================================
+
+# ----------------------------------------------------------
+# 虎啸斩 - 黑虎的招牌绝技
+# ----------------------------------------------------------
+- id: "skill_tiger_slash"
+  name: "虎啸斩"
+  type: "advance"
+  category: "虎形刀法"
+  description: "如猛虎下山，一刀劈出，势不可挡。传闻此招曾一刀斩断官府的铁门。"
+  
+  cost_formula: "max(3, 6 - (mastery * 0.3))"
+  
+  effects:
+    - type: "damage"
+      name: "虎啸伤害"
+      formula: "user.attributes.li * 1.8"
+    - type: "debuff"
+      name: "震慑"
+      target: "enemy"
+      description: "目标被气势震慑"
+      value: -10
+      duration: 2
+    - type: "momentum_shift"
+      name: "气势压制"
+      formula: "-0.15"  # 降低对手势
+
+# ----------------------------------------------------------
+# 铁山靠 - 近身撞击
+# ----------------------------------------------------------
+- id: "skill_iron_mountain"
+  name: "铁山靠"
+  type: "advance"
+  category: "外家功夫"
+  description: "以铁塔般的身躯撞向敌人，简单粗暴但威力惊人。"
+  
+  cost_formula: "max(2, 4 - (user.attributes.ti * 0.02) - (mastery * 0.2))"
+  
+  effects:
+    - type: "damage"
+      name: "撞击伤害"
+      formula: "user.attributes.ti * 0.8 + user.attributes.li * 0.5"
+    - type: "debuff"
+      name: "击退"
+      target: "enemy"
+      description: "目标被击退，下回合攻击力降低"
+      value: -15
+      duration: 1
+
+# ----------------------------------------------------------
+# 横扫千军 - 范围攻击
+# ----------------------------------------------------------
+- id: "skill_sweep_army"
+  name: "横扫千军"
+  type: "advance"
+  category: "刀法"
+  description: "大开大合的横扫攻击，适合对付多个敌人，单体战斗中威力略逊。"
+  
+  cost_formula: "max(4, 7 - (mastery * 0.35))"
+  
+  effects:
+    - type: "damage"
+      name: "横扫伤害"
+      formula: "user.attributes.li * 1.3"
+    - type: "self_buff"
+      name: "气势如虹"
+      description: "发动大招后气势提升"
+      value: 10
+      duration: 1
+
+# ----------------------------------------------------------
+# 虎视眈眈 - 观察技能
+# ----------------------------------------------------------
+- id: "skill_tiger_gaze"
+  name: "虎视眈眈"
+  type: "neutral"
+  category: "心法"
+  description: "如猛虎伏草，静观其变，寻找敌人的破绽。"
+  
+  cost_formula: "2"
+  
+  effects:
+    - type: "buff"
+      name: "洞察"
+      description: "提升观察精度"
+      value: 20
+      duration: 2
+    - type: "bian_recovery"
+      name: "蓄力"
+      formula: "2"
+    - type: "momentum_shift"
+      name: "蓄势待发"
+      formula: "0.1"

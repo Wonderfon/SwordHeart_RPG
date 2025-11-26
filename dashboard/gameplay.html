@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>剑之心 - 试玩</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;700&family=ZCOOL+XiaoWei&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Noto Serif SC', serif; }
+        .title-font { font-family: 'ZCOOL XiaoWei', serif; }
+        
+        /* 势的仪表盘 */
+        .momentum-gauge {
+            background: linear-gradient(to right, 
+                #dc2626 0%, #dc2626 40%, 
+                #374151 40%, #374151 60%, 
+                #16a34a 60%, #16a34a 100%);
+            border-radius: 4px;
+        }
+        .momentum-needle {
+            transition: left 0.5s ease-out;
+        }
+        
+        /* 血条动画 */
+        .hp-bar { transition: width 0.5s ease-out; }
+        .bian-bar { transition: width 0.3s ease-out; }
+        
+        /* 技能卡片 */
+        .skill-card {
+            transition: all 0.2s ease;
+        }
+        .skill-card:hover:not(.disabled) {
+            transform: translateY(-4px);
+            box-shadow: 0 8px 20px rgba(0,0,0,0.4);
+        }
+        .skill-card.disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        .skill-card.advance { border-color: #dc2626; background: linear-gradient(135deg, #1f1f1f, #2d1f1f); }
+        .skill-card.retreat { border-color: #2563eb; background: linear-gradient(135deg, #1f1f1f, #1f1f2d); }
+        .skill-card.neutral { border-color: #6b7280; background: linear-gradient(135deg, #1f1f1f, #2d2d2d); }
+        
+        /* 战斗日志滚动 */
+        .combat-log {
+            scrollbar-width: thin;
+            scrollbar-color: #4b5563 #1f2937;
+        }
+        .combat-log::-webkit-scrollbar { width: 6px; }
+        .combat-log::-webkit-scrollbar-track { background: #1f2937; }
+        .combat-log::-webkit-scrollbar-thumb { background: #4b5563; border-radius: 3px; }
+        
+        /* 伤害数字动画 */
+        @keyframes damage-pop {
+            0% { transform: scale(0.5) translateY(0); opacity: 0; }
+            20% { transform: scale(1.2) translateY(-10px); opacity: 1; }
+            100% { transform: scale(1) translateY(-30px); opacity: 0; }
+        }
+        .damage-number {
+            animation: damage-pop 1s ease-out forwards;
+        }
+        
+        /* 回合指示器 */
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        .turn-indicator { animation: pulse 1.5s infinite; }
+        
+        /* 胜利/失败效果 */
+        @keyframes victory-glow {
+            0%, 100% { text-shadow: 0 0 10px #fbbf24, 0 0 20px #f59e0b; }
+            50% { text-shadow: 0 0 20px #fbbf24, 0 0 40px #f59e0b, 0 0 60px #d97706; }
+        }
+        .victory-text { animation: victory-glow 1s infinite; }
+    </style>
+</head>
+<body class="bg-gray-900 text-gray-100 min-h-screen">
+    <div id="app" class="flex flex-col h-screen">
+        <!-- 顶部：战斗信息 -->
+        <header class="bg-gray-800/80 backdrop-blur border-b border-amber-600/30">
+            <!-- 标题栏 -->
+            <div class="flex items-center justify-between px-6 py-2 border-b border-gray-700">
+                <a href="/dashboard/index.html" class="text-gray-400 hover:text-amber-400">← 返回仪表盘</a>
+                <h1 class="title-font text-2xl text-amber-400">剑之心</h1>
+                <div class="text-sm text-gray-400">回合 {{ roundNum }}</div>
+            </div>
+            
+            <!-- 双方状态 -->
+            <div class="grid grid-cols-3 gap-4 p-4">
+                <!-- 玩家状态 -->
+                <div class="bg-gray-900/50 rounded-lg p-4 border border-blue-500/30">
+                    <div class="flex items-center justify-between mb-3">
+                        <span class="text-lg font-bold text-blue-400">{{ player?.name || '玩家' }}</span>
+                        <span v-if="currentTurn === 'player'" class="turn-indicator px-2 py-1 bg-blue-500 rounded text-xs">行动中</span>
+                    </div>
+                    <!-- HP -->
+                    <div class="mb-2">
+                        <div class="flex justify-between text-sm mb-1">
+                            <span>生命</span>
+                            <span>{{ playerState?.current_hp || 0 }} / {{ playerState?.max_hp || 100 }}</span>
+                        </div>
+                        <div class="h-4 bg-gray-700 rounded overflow-hidden">
+                            <div class="hp-bar h-full bg-gradient-to-r from-red-600 to-red-400" 
+                                :style="{width: hpPercent(playerState) + '%'}"></div>
+                        </div>
+                    </div>
+                    <!-- 变值 -->
+                    <div>
+                        <div class="flex justify-between text-sm mb-1">
+                            <span>变</span>
+                            <span>{{ playerState?.current_bian || 0 }} / {{ playerState?.max_bian || 10 }}</span>
+                        </div>
+                        <div class="h-3 bg-gray-700 rounded overflow-hidden">
+                            <div class="bian-bar h-full bg-gradient-to-r from-cyan-600 to-cyan-400"
+                                :style="{width: bianPercent(playerState) + '%'}"></div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- 中间：势的仪表盘 -->
+                <div class="flex flex-col items-center justify-center">
+                    <div class="text-sm text-gray-400 mb-2">势</div>
+                    <div class="relative w-full max-w-xs">
+                        <div class="momentum-gauge h-6 relative">
+                            <!-- 刻度 -->
+                            <div class="absolute inset-0 flex justify-between px-2 items-center text-xs">
+                                <span class="text-red-300">劣</span>
+                                <span class="text-gray-300">|</span>
+                                <span class="text-green-300">优</span>
+                            </div>
+                            <!-- 指针 -->
+                            <div class="momentum-needle absolute top-0 bottom-0 w-1 bg-amber-400 shadow-lg shadow-amber-400/50"
+                                :style="{left: momentumToPercent(playerState?.momentum || 0) + '%'}">
+                                <div class="absolute -top-2 left-1/2 -translate-x-1/2 w-0 h-0 
+                                    border-l-4 border-r-4 border-b-4 border-transparent border-b-amber-400"></div>
+                            </div>
+                        </div>
+                        <div class="text-center mt-2">
+                            <span class="text-2xl font-bold" :class="momentumColor(playerState?.momentum || 0)">
+                                {{ (playerState?.momentum || 0).toFixed(2) }}
+                            </span>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- 敌人状态 -->
+                <div class="bg-gray-900/50 rounded-lg p-4 border border-red-500/30">
+                    <div class="flex items-center justify-between mb-3">
+                        <span class="text-lg font-bold text-red-400">{{ enemy?.name || '敌人' }}</span>
+                        <span v-if="currentTurn === 'enemy'" class="turn-indicator px-2 py-1 bg-red-500 rounded text-xs">行动中</span>
+                    </div>
+                    <!-- HP -->
+                    <div class="mb-2">
+                        <div class="flex justify-between text-sm mb-1">
+                            <span>生命</span>
+                            <span>{{ enemyState?.current_hp || 0 }} / {{ enemyState?.max_hp || 100 }}</span>
+                        </div>
+                        <div class="h-4 bg-gray-700 rounded overflow-hidden">
+                            <div class="hp-bar h-full bg-gradient-to-r from-red-600 to-red-400"
+                                :style="{width: hpPercent(enemyState) + '%'}"></div>
+                        </div>
+                    </div>
+                    <!-- 变值 -->
+                    <div>
+                        <div class="flex justify-between text-sm mb-1">
+                            <span>变</span>
+                            <span>{{ enemyState?.current_bian || 0 }} / {{ enemyState?.max_bian || 10 }}</span>
+                        </div>
+                        <div class="h-3 bg-gray-700 rounded overflow-hidden">
+                            <div class="bian-bar h-full bg-gradient-to-r from-cyan-600 to-cyan-400"
+                                :style="{width: bianPercent(enemyState) + '%'}"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- 中间：战斗描述 -->
+        <main class="flex-1 flex flex-col overflow-hidden bg-gradient-to-b from-gray-900 to-gray-800">
+            <!-- 战斗场景描述 -->
+            <div class="flex-1 overflow-hidden relative">
+                <!-- 伤害数字显示区 -->
+                <div class="absolute inset-0 pointer-events-none">
+                    <div v-for="(dmg, idx) in damageNumbers" :key="idx"
+                        class="damage-number absolute text-3xl font-bold"
+                        :class="dmg.isPlayer ? 'text-red-500 right-1/4' : 'text-red-500 left-1/4'"
+                        :style="{top: '40%'}">
+                        -{{ dmg.value }}
+                    </div>
+                </div>
+                
+                <!-- 战斗日志 -->
+                <div ref="logContainer" class="combat-log h-full overflow-y-auto p-6">
+                    <div class="max-w-2xl mx-auto space-y-4">
+                        <!-- 战斗开始 -->
+                        <div v-if="combatStarted" class="text-center py-8">
+                            <div class="title-font text-3xl text-amber-400 mb-2">战斗开始</div>
+                            <div class="text-gray-400">{{ player?.name }} VS {{ enemy?.name }}</div>
+                        </div>
+                        
+                        <!-- 日志条目 -->
+                        <div v-for="(log, idx) in combatLogs" :key="idx" 
+                            class="p-4 rounded-lg" :class="getLogStyle(log)">
+                            <div class="flex items-center gap-2 mb-1">
+                                <span class="text-xs px-2 py-0.5 rounded" :class="getPhaseStyle(log.phase)">
+                                    {{ getPhaseName(log.phase) }}
+                                </span>
+                                <span class="font-bold">{{ log.actor }}</span>
+                            </div>
+                            <div class="text-gray-300">{{ log.action }}</div>
+                            <div v-if="log.details && Object.keys(log.details).length" class="mt-2 text-sm text-gray-400">
+                                <div v-for="(value, key) in log.details" :key="key">
+                                    <template v-if="key !== '效果'">
+                                        {{ key }}: <span class="text-amber-400">{{ formatValue(value) }}</span>
+                                    </template>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- 战斗结束 -->
+                        <div v-if="battleResult" class="text-center py-8">
+                            <div class="title-font text-4xl mb-4" 
+                                :class="battleResult === 'victory' ? 'text-amber-400 victory-text' : 'text-red-500'">
+                                {{ battleResult === 'victory' ? '胜利！' : '败北...' }}
+                            </div>
+                            <button @click="resetBattle" 
+                                class="px-6 py-3 bg-amber-600 hover:bg-amber-500 rounded-lg font-bold">
+                                再战一场
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <!-- 底部：操作区 -->
+        <footer class="bg-gray-800 border-t border-gray-700">
+            <!-- 角色选择（战斗前） -->
+            <div v-if="!combatStarted" class="p-6">
+                <div class="max-w-4xl mx-auto">
+                    <h3 class="text-xl font-bold text-amber-400 mb-4 text-center">选择对战角色</h3>
+                    <div class="grid grid-cols-2 gap-8">
+                        <!-- 玩家选择 -->
+                        <div>
+                            <label class="block text-sm text-gray-400 mb-2">你的角色</label>
+                            <select v-model="selectedPlayerId" 
+                                class="w-full px-4 py-3 bg-gray-700 border border-blue-500/50 rounded-lg text-lg">
+                                <option v-for="(char, id) in characters" :key="id" :value="id">
+                                    {{ char.name }} - {{ char.title || '' }}
+                                </option>
+                            </select>
+                        </div>
+                        <!-- 敌人选择 -->
+                        <div>
+                            <label class="block text-sm text-gray-400 mb-2">对手</label>
+                            <select v-model="selectedEnemyId"
+                                class="w-full px-4 py-3 bg-gray-700 border border-red-500/50 rounded-lg text-lg">
+                                <option v-for="(char, id) in characters" :key="id" :value="id">
+                                    {{ char.name }} - {{ char.title || '' }}
+                                </option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="text-center mt-6">
+                        <button @click="startBattle" 
+                            class="px-8 py-3 bg-amber-600 hover:bg-amber-500 rounded-lg text-xl font-bold">
+                            ⚔️ 开始战斗
+                        </button>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- 招式选择（战斗中） -->
+            <div v-else-if="!battleResult && currentTurn === 'player'" class="p-4">
+                <div class="max-w-4xl mx-auto">
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="text-lg font-bold text-amber-400">选择招式</h3>
+                        <div class="text-sm text-gray-400">
+                            变值: <span class="text-cyan-400">{{ playerState?.current_bian || 0 }}</span>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-4 gap-3">
+                        <div v-for="(skill, id) in playerSkills" :key="id"
+                            @click="useSkill(id)"
+                            class="skill-card border-2 rounded-lg p-3 cursor-pointer"
+                            :class="[skill.type, {disabled: !canUseSkill(id)}]">
+                            <div class="flex items-center justify-between mb-1">
+                                <span class="font-bold">{{ skill.name }}</span>
+                                <span class="text-xs px-1.5 py-0.5 rounded"
+                                    :class="getSkillTypeBadge(skill.type)">
+                                    {{ getSkillTypeName(skill.type) }}
+                                </span>
+                            </div>
+                            <div class="text-xs text-gray-400 mb-2 line-clamp-1">{{ skill.description }}</div>
+                            <div class="flex justify-between text-sm">
+                                <span>消耗: <span class="text-cyan-400">{{ getSkillCost(id) }}</span></span>
+                                <span>熟练: <span class="text-amber-400">Lv.{{ getSkillMastery(id) }}</span></span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- 等待敌人行动 -->
+            <div v-else-if="!battleResult && currentTurn === 'enemy'" class="p-6 text-center">
+                <div class="text-xl text-gray-400">
+                    <span class="turn-indicator">{{ enemy?.name }} 行动中...</span>
+                </div>
+            </div>
+        </footer>
+    </div>
+
+    <script>
+    const { createApp, ref, reactive, computed, watch, onMounted, nextTick } = Vue;
+
+    createApp({
+        setup() {
+            // 游戏数据
+            const characters = ref({});
+            const skills = ref({});
+            
+            // 战斗状态
+            const combatStarted = ref(false);
+            const battleResult = ref(null);
+            const roundNum = ref(1);
+            const currentTurn = ref('player');
+            
+            // 角色选择
+            const selectedPlayerId = ref('');
+            const selectedEnemyId = ref('');
+            
+            // 角色数据
+            const player = ref(null);
+            const enemy = ref(null);
+            const playerState = ref(null);
+            const enemyState = ref(null);
+            
+            // 战斗日志
+            const combatLogs = ref([]);
+            const damageNumbers = ref([]);
+            const logContainer = ref(null);
+            
+            // 玩家可用招式
+            const playerSkills = computed(() => {
+                if (!player.value?.mastery) return {};
+                const result = {};
+                for (const skillId of Object.keys(player.value.mastery)) {
+                    if (skills.value[skillId]) {
+                        result[skillId] = skills.value[skillId];
+                    }
+                }
+                // 添加基础招式
+                if (skills.value['skill_basic_slash']) {
+                    result['skill_basic_slash'] = skills.value['skill_basic_slash'];
+                }
+                if (skills.value['skill_guard']) {
+                    result['skill_guard'] = skills.value['skill_guard'];
+                }
+                return result;
+            });
+
+            // 加载数据
+            const fetchData = async () => {
+                try {
+                    const res = await fetch('/api/data');
+                    const json = await res.json();
+                    if (json.success) {
+                        characters.value = json.data.characters || {};
+                        skills.value = json.data.skills || {};
+                        
+                        const charIds = Object.keys(characters.value);
+                        if (charIds.length > 0) {
+                            selectedPlayerId.value = charIds[0];
+                            selectedEnemyId.value = charIds[charIds.length > 1 ? 1 : 0];
+                        }
+                    }
+                } catch (e) {
+                    console.error('Failed to fetch data:', e);
+                }
+            };
+
+            // 开始战斗
+            const startBattle = () => {
+                player.value = characters.value[selectedPlayerId.value];
+                enemy.value = characters.value[selectedEnemyId.value];
+                
+                // 初始化状态
+                playerState.value = {
+                    char_id: selectedPlayerId.value,
+                    name: player.value.name,
+                    current_hp: player.value.combat_state?.max_hp || player.value.attributes.ti * 2,
+                    max_hp: player.value.combat_state?.max_hp || player.value.attributes.ti * 2,
+                    current_bian: player.value.attributes.bian_pool,
+                    max_bian: player.value.attributes.bian_pool,
+                    momentum: 0,
+                    buffs: [],
+                    debuffs: []
+                };
+                
+                enemyState.value = {
+                    char_id: selectedEnemyId.value,
+                    name: enemy.value.name,
+                    current_hp: enemy.value.combat_state?.max_hp || enemy.value.attributes.ti * 2,
+                    max_hp: enemy.value.combat_state?.max_hp || enemy.value.attributes.ti * 2,
+                    current_bian: enemy.value.attributes.bian_pool,
+                    max_bian: enemy.value.attributes.bian_pool,
+                    momentum: 0,
+                    buffs: [],
+                    debuffs: []
+                };
+                
+                combatStarted.value = true;
+                battleResult.value = null;
+                roundNum.value = 1;
+                currentTurn.value = 'player';
+                combatLogs.value = [];
+            };
+
+            // 使用招式
+            const useSkill = async (skillId) => {
+                if (!canUseSkill(skillId)) return;
+                
+                try {
+                    const res = await fetch('/api/combat/simulate_round', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            attacker_id: selectedPlayerId.value,
+                            defender_id: selectedEnemyId.value,
+                            skill_id: skillId,
+                            round_num: roundNum.value,
+                            attacker_state: playerState.value,
+                            defender_state: enemyState.value
+                        })
+                    });
+                    
+                    const result = await res.json();
+                    
+                    if (result.success) {
+                        // 更新状态
+                        playerState.value = result.attacker;
+                        enemyState.value = result.defender;
+                        
+                        // 添加日志
+                        combatLogs.value.push(...result.logs);
+                        
+                        // 显示伤害数字
+                        const dmgLog = result.logs.find(l => l.phase === 'effect');
+                        if (dmgLog?.details?.总伤害) {
+                            showDamageNumber(dmgLog.details.总伤害, false);
+                        }
+                        
+                        // 检查战斗结束
+                        if (enemyState.value.current_hp <= 0) {
+                            battleResult.value = 'victory';
+                        } else {
+                            // 敌人回合
+                            currentTurn.value = 'enemy';
+                            setTimeout(enemyTurn, 1500);
+                        }
+                        
+                        scrollToBottom();
+                    }
+                } catch (e) {
+                    console.error('Combat error:', e);
+                }
+            };
+
+            // 敌人回合
+            const enemyTurn = async () => {
+                // 简单 AI：随机选择招式
+                const enemySkillIds = Object.keys(enemy.value.mastery || {});
+                if (enemySkillIds.length === 0) enemySkillIds.push('skill_basic_punch');
+                
+                const skillId = enemySkillIds[Math.floor(Math.random() * enemySkillIds.length)];
+                
+                try {
+                    const res = await fetch('/api/combat/simulate_round', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            attacker_id: selectedEnemyId.value,
+                            defender_id: selectedPlayerId.value,
+                            skill_id: skillId,
+                            round_num: roundNum.value,
+                            attacker_state: enemyState.value,
+                            defender_state: playerState.value
+                        })
+                    });
+                    
+                    const result = await res.json();
+                    
+                    if (result.success) {
+                        enemyState.value = result.attacker;
+                        playerState.value = result.defender;
+                        
+                        combatLogs.value.push(...result.logs);
+                        
+                        const dmgLog = result.logs.find(l => l.phase === 'effect');
+                        if (dmgLog?.details?.总伤害) {
+                            showDamageNumber(dmgLog.details.总伤害, true);
+                        }
+                        
+                        if (playerState.value.current_hp <= 0) {
+                            battleResult.value = 'defeat';
+                        } else {
+                            roundNum.value++;
+                            currentTurn.value = 'player';
+                        }
+                        
+                        scrollToBottom();
+                    }
+                } catch (e) {
+                    console.error('Enemy turn error:', e);
+                    currentTurn.value = 'player';
+                }
+            };
+
+            // 显示伤害数字
+            const showDamageNumber = (value, isPlayer) => {
+                const dmg = { value: Math.round(value), isPlayer };
+                damageNumbers.value.push(dmg);
+                setTimeout(() => {
+                    const idx = damageNumbers.value.indexOf(dmg);
+                    if (idx > -1) damageNumbers.value.splice(idx, 1);
+                }, 1000);
+            };
+
+            // 重置战斗
+            const resetBattle = () => {
+                combatStarted.value = false;
+                battleResult.value = null;
+                combatLogs.value = [];
+            };
+
+            // 计算招式消耗
+            const getSkillCost = (skillId) => {
+                const skill = skills.value[skillId];
+                if (!skill) return 0;
+                // 简化计算，实际应调用后端
+                const mastery = player.value?.mastery?.[skillId] || 1;
+                const baseCost = 3;
+                return Math.max(1, baseCost - mastery * 0.2).toFixed(1);
+            };
+
+            const getSkillMastery = (skillId) => {
+                return player.value?.mastery?.[skillId] || 1;
+            };
+
+            const canUseSkill = (skillId) => {
+                const cost = parseFloat(getSkillCost(skillId));
+                return playerState.value?.current_bian >= cost;
+            };
+
+            // 辅助函数
+            const hpPercent = (state) => {
+                if (!state) return 100;
+                return Math.max(0, (state.current_hp / state.max_hp) * 100);
+            };
+
+            const bianPercent = (state) => {
+                if (!state) return 100;
+                return Math.max(0, (state.current_bian / state.max_bian) * 100);
+            };
+
+            const momentumToPercent = (m) => {
+                return 50 + (m * 40); // -1 -> 10%, 0 -> 50%, 1 -> 90%
+            };
+
+            const momentumColor = (m) => {
+                if (m > 0.2) return 'text-green-400';
+                if (m < -0.2) return 'text-red-400';
+                return 'text-gray-300';
+            };
+
+            const getSkillTypeName = (type) => ({
+                advance: '进',
+                retreat: '退',
+                neutral: '中'
+            }[type] || type);
+
+            const getSkillTypeBadge = (type) => ({
+                advance: 'bg-red-900/50 text-red-300',
+                retreat: 'bg-blue-900/50 text-blue-300',
+                neutral: 'bg-gray-700 text-gray-300'
+            }[type] || 'bg-gray-700');
+
+            const getLogStyle = (log) => {
+                if (log.actor === player.value?.name) return 'bg-blue-900/20 border-l-2 border-blue-500';
+                if (log.actor === enemy.value?.name) return 'bg-red-900/20 border-l-2 border-red-500';
+                return 'bg-gray-800/50';
+            };
+
+            const getPhaseStyle = (phase) => ({
+                observation: 'bg-purple-900/50 text-purple-300',
+                momentum: 'bg-yellow-900/50 text-yellow-300',
+                bian_check: 'bg-cyan-900/50 text-cyan-300',
+                effect: 'bg-red-900/50 text-red-300',
+                xin_growth: 'bg-amber-900/50 text-amber-300'
+            }[phase] || 'bg-gray-700');
+
+            const getPhaseName = (phase) => ({
+                observation: '观察',
+                momentum: '势变',
+                bian_check: '发招',
+                effect: '结算',
+                xin_growth: '心悟'
+            }[phase] || phase);
+
+            const formatValue = (value) => {
+                if (typeof value === 'number') return value.toFixed(1);
+                if (Array.isArray(value)) return value.map(v => v.name || v).join(', ');
+                return value;
+            };
+
+            const scrollToBottom = () => {
+                nextTick(() => {
+                    if (logContainer.value) {
+                        logContainer.value.scrollTop = logContainer.value.scrollHeight;
+                    }
+                });
+            };
+
+            onMounted(() => {
+                fetchData();
+            });
+
+            return {
+                characters, skills, combatStarted, battleResult, roundNum, currentTurn,
+                selectedPlayerId, selectedEnemyId, player, enemy, playerState, enemyState,
+                combatLogs, damageNumbers, logContainer, playerSkills,
+                fetchData, startBattle, useSkill, resetBattle,
+                getSkillCost, getSkillMastery, canUseSkill,
+                hpPercent, bianPercent, momentumToPercent, momentumColor,
+                getSkillTypeName, getSkillTypeBadge, getLogStyle, getPhaseStyle, getPhaseName, formatValue
+            };
+        }
+    }).mount('#app');
+    </script>
+</body>
+</html>

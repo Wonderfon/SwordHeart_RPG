@@ -1,0 +1,21 @@
+# SwordHeart RPG Engine - Python Dependencies
+# Install: pip install -r requirements.txt
+
+# Web Framework
+fastapi>=0.109.0
+uvicorn[standard]>=0.27.0
+
+# Data Parsing
+PyYAML>=6.0.1
+
+# Safe Formula Evaluation
+simpleeval>=0.9.13
+
+# File Watching
+watchdog>=4.0.0
+
+# Data Validation (FastAPI dependency)
+pydantic>=2.5.0
+
+# WebSocket Support (included in uvicorn[standard])
+websockets>=12.0

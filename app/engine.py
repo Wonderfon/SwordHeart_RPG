@@ -1,6 +1,9 @@
 """
-剑之心 (SwordHeart) - 战斗引擎 v2.1
-实现交替选招机制、先手判定系统
+剑之心 (SwordHeart) - 战斗引擎 v2.2
+重构势与心机制:
+- 势是主观的,每人独立计算
+- 心是抗压系数,决定如何处理势的心理压力
+- 观察误差影响势判断
 """
 
 import random
@@ -59,6 +62,83 @@ class RoundPhase(Enum):
 # 数据类
 # ============================================================
 @dataclass
+class ObservationResult:
+    """观察结果"""
+    observer_name: str
+    target_name: str
+    
+    # 真实属性
+    true_combat_power: float
+    true_li: int
+    true_shen: int
+    true_ti: int
+    
+    # 观察到的属性(带误差)
+    observed_combat_power: float
+    observed_li: int
+    observed_shen: int
+    observed_ti: int
+    
+    # 误差率
+    error_rate: float
+    
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "observer": self.observer_name,
+            "target": self.target_name,
+            "true_power": round(self.true_combat_power, 1),
+            "observed_power": round(self.observed_combat_power, 1),
+            "error_rate": round(self.error_rate, 3),
+            "details": {
+                "真实力": self.true_li,
+                "观察力": self.observed_li,
+                "真实身": self.true_shen,
+                "观察身": self.observed_shen,
+            }
+        }
+
+
+@dataclass
+class MomentumState:
+    """势的状态(主观)"""
+    char_name: str
+    
+    # 势值(-1.0 到 1.0)
+    raw_momentum: float
+    
+    # 心的调节后的修正系数
+    final_modifier: float
+    
+    # 心值影响说明
+    xin_effect: str
+    
+    # 是否触发特殊状态
+    is_advantageous: bool  # 优势
+    is_disadvantageous: bool  # 劣势
+    is_panicked: bool  # 恐慌(低心+大劣势)
+    is_enlightened: bool  # 顿悟(高心+大劣势)
+    
+    def to_dict(self) -> Dict[str, Any]:
+        status = "均势"
+        if self.is_enlightened:
+            status = "【顿悟】逆境激发"
+        elif self.is_panicked:
+            status = "【恐慌】心理崩溃"
+        elif self.is_advantageous:
+            status = "优势"
+        elif self.is_disadvantageous:
+            status = "劣势"
+        
+        return {
+            "name": self.char_name,
+            "raw_momentum": round(self.raw_momentum, 3),
+            "final_modifier": round(self.final_modifier, 3),
+            "status": status,
+            "xin_effect": self.xin_effect
+        }
+
+
+@dataclass
 class SelectedMove:
     """已选招式"""
     skill_id: str
@@ -73,7 +153,7 @@ class SelectedMove:
 
 @dataclass
 class CombatantState:
-    """战斗者状态 v2.1"""
+    """战斗者状态 v2.2"""
     char_id: str
     name: str
     
@@ -85,8 +165,13 @@ class CombatantState:
     bian: float
     bian_max: float
     
+    # 主观势状态
+    momentum_state: Optional[MomentumState] = None
+    
+    # 观察结果(观察到的敌人)
+    observation: Optional[ObservationResult] = None
+    
     # 战斗状态
-    momentum: float = 0.0
     buffs: List[Dict] = field(default_factory=list)
     debuffs: List[Dict] = field(default_factory=list)
     
@@ -95,8 +180,7 @@ class CombatantState:
     confirmed: bool = False
     bian_locked: bool = False
     
-    # 先机值（由上回合最后招式决定）
-    # 进=1, 中=0, 退=-1
+    # 先机值
     initiative: int = 0
     
     # 蓄力状态
@@ -115,7 +199,8 @@ class CombatantState:
             "qi_max": self.qi_max,
             "bian": round(self.bian, 2),
             "bian_max": self.bian_max,
-            "momentum": round(self.momentum, 3),
+            "momentum_state": self.momentum_state.to_dict() if self.momentum_state else None,
+            "observation": self.observation.to_dict() if self.observation else None,
             "buffs": self.buffs,
             "debuffs": self.debuffs,
             "selected_moves": [
@@ -225,7 +310,7 @@ class FormulaEvaluator:
 
 
 # ============================================================
-# 战斗引擎核心 v2.1
+# 战斗引擎核心 v2.2
 # ============================================================
 class CombatEngine:
     """战斗引擎核心"""
@@ -256,13 +341,12 @@ class CombatEngine:
             qi_max=qi_max,
             bian=bian_max,
             bian_max=bian_max,
-            momentum=0.0,
-            initiative=0  # 首回合先机值为0
+            initiative=0
         )
     
     def reset_round(self, state: CombatantState) -> CombatantState:
         """重置回合状态"""
-        # 记录本回合最后招式类型，更新先机值
+        # 记录本回合最后招式类型,更新先机值
         if state.selected_moves:
             last_move = state.selected_moves[-1]
             if last_move.skill_type == "advance":
@@ -295,10 +379,10 @@ class CombatEngine:
                               enemy_char: DynamicObject) -> str:
         """
         判定谁先手
-        规则：
-        1. 比较先机值（进=1, 中=0, 退=-1），高者先手
-        2. 先机值相等时，比较"身"属性，高者先手
-        3. 仍相等时，默认主角先手
+        规则:
+        1. 比较先机值(进=1, 中=0, 退=-1),高者先手
+        2. 先机值相等时,比较"身"属性,高者先手
+        3. 仍相等时,默认主角先手
         
         返回 "player" 或 "enemy"
         """
@@ -311,7 +395,7 @@ class CombatEngine:
         elif player_initiative < enemy_initiative:
             return "enemy"
         
-        # 2. 先机值相等，比较身属性
+        # 2. 先机值相等,比较身属性
         player_shen = player_char.attributes.shen or 0
         enemy_shen = enemy_char.attributes.shen or 0
         
@@ -320,8 +404,201 @@ class CombatEngine:
         elif player_shen < enemy_shen:
             return "enemy"
         
-        # 3. 仍相等，默认主角先手
+        # 3. 仍相等,默认主角先手
         return "player"
+    
+    # ----------------------------------------------------------
+    # 观察系统 (NEW)
+    # ----------------------------------------------------------
+    def observe_enemy(self, observer: DynamicObject, 
+                     target: DynamicObject) -> ObservationResult:
+        """
+        观察敌人,产生带误差的观察结果
+        观察误差基于观察者的智和觉
+        """
+        # 计算观察误差率
+        obs_zhi = observer.attributes.zhi or 0
+        obs_jue = observer.attributes.jue or 0
+        
+        # 误差公式: 智和觉越高,误差越小
+        error_formula = get_formula("observation_error_formula") or "max(0.05, 1.0 - (observer.attributes.zhi * 0.01 + observer.attributes.jue * 0.015))"
+        error_rate = self.evaluator.evaluate(error_formula, {"observer": observer})
+        error_rate = max(0.05, min(0.5, float(error_rate)))
+        
+        # 计算真实战斗力
+        true_power = self._calculate_combat_power(target)
+        
+        # 产生观察误差 (-error_rate 到 +error_rate)
+        error_multiplier = 1 + random.uniform(-error_rate, error_rate)
+        observed_power = true_power * error_multiplier
+        
+        # 观察到的属性也带误差
+        true_li = target.attributes.li or 0
+        true_shen = target.attributes.shen or 0
+        true_ti = target.attributes.ti or 0
+        
+        observed_li = int(true_li * error_multiplier)
+        observed_shen = int(true_shen * error_multiplier)
+        observed_ti = int(true_ti * error_multiplier)
+        
+        return ObservationResult(
+            observer_name=observer.name,
+            target_name=target.name,
+            true_combat_power=true_power,
+            true_li=true_li,
+            true_shen=true_shen,
+            true_ti=true_ti,
+            observed_combat_power=observed_power,
+            observed_li=observed_li,
+            observed_shen=observed_shen,
+            observed_ti=observed_ti,
+            error_rate=error_rate
+        )
+    
+    # ----------------------------------------------------------
+    # 势的计算系统 (重构)
+    # ----------------------------------------------------------
+    def calculate_momentum(self, 
+                          observer: DynamicObject,
+                          observer_observation: ObservationResult,
+                          observer_state: CombatantState) -> MomentumState:
+        """
+        计算主观势
+        关键: 势是基于观察结果计算的,不是真实属性
+        """
+        # 计算自己的战斗力评估
+        self_power = self._calculate_combat_power(observer)
+        
+        # 计算眼中敌人的战斗力(观察值)
+        enemy_power_observed = observer_observation.observed_combat_power
+        
+        # 计算原始势值
+        # Raw_Momentum = (自己的战力 / 观察到的敌人战力) - 1
+        raw_momentum = (self_power / max(1, enemy_power_observed)) - 1
+        raw_momentum = max(-1.0, min(1.0, raw_momentum))
+        
+        # 获取心值
+        xin = observer.attributes.xin or 50
+        
+        # 根据心值和势值,计算最终修正系数
+        final_modifier, xin_effect, flags = self._calculate_xin_momentum_modifier(
+            raw_momentum, xin
+        )
+        
+        return MomentumState(
+            char_name=observer.name,
+            raw_momentum=raw_momentum,
+            final_modifier=final_modifier,
+            xin_effect=xin_effect,
+            is_advantageous=flags['advantageous'],
+            is_disadvantageous=flags['disadvantageous'],
+            is_panicked=flags['panicked'],
+            is_enlightened=flags['enlightened']
+        )
+    
+    def _calculate_xin_momentum_modifier(self, 
+                                         raw_momentum: float,
+                                         xin: int) -> Tuple[float, str, Dict[str, bool]]:
+        """
+        根据心值和势值,计算最终修正系数
+        
+        核心逻辑:
+        - 顺境: 低心者骄傲,高心者稳健
+        - 逆境: 低心者恐慌,中心者坚韧,高心者顿悟
+        
+        返回: (修正系数, 说明文本, 状态标志)
+        """
+        flags = {
+            'advantageous': False,
+            'disadvantageous': False,
+            'panicked': False,
+            'enlightened': False
+        }
+        
+        # 定义心值等级
+        if xin >= 70:
+            xin_level = "宗师"
+        elif xin >= 50:
+            xin_level = "侠客"
+        else:
+            xin_level = "凡人"
+        
+        # Case A: 顺境 (势 > 0)
+        if raw_momentum > 0.2:
+            flags['advantageous'] = True
+            
+            if xin_level == "凡人":
+                # 低心: 骄傲自大,攻击虚高,防御下降
+                final_modifier = raw_momentum * 1.3  # 放大优势
+                xin_effect = f"【{xin_level}】顺境骄傲: 攻击提升但易露破绽"
+            elif xin_level == "侠客":
+                # 中心: 稳扎稳打
+                final_modifier = raw_momentum * 0.8
+                xin_effect = f"【{xin_level}】稳健发挥: 正常受益于优势"
+            else:  # 宗师
+                # 高心: 云淡风轻,微量加成
+                final_modifier = raw_momentum * 0.6
+                xin_effect = f"【{xin_level}】不骄不躁: 优势中保持冷静"
+        
+        # Case B: 逆境 (势 < -0.2)
+        elif raw_momentum < -0.2:
+            flags['disadvantageous'] = True
+            
+            if xin_level == "凡人":
+                # 低心: 恐慌,劣势放大
+                final_modifier = raw_momentum * 1.5  # 放大负面影响
+                xin_effect = f"【{xin_level}】恐慌失措: 劣势被严重放大"
+                if raw_momentum < -0.5:
+                    flags['panicked'] = True
+            elif xin_level == "侠客":
+                # 中心: 坚韧,抵御部分压力
+                final_modifier = raw_momentum * 0.5
+                xin_effect = f"【{xin_level}】坚韧不屈: 抵御心理压力"
+            else:  # 宗师
+                # 高心: 顿悟/明镜,反转!
+                final_modifier = abs(raw_momentum) * 0.3  # 劣势变优势!
+                xin_effect = f"【{xin_level}】逆境顿悟: 劣势激发潜能!"
+                if raw_momentum < -0.5:
+                    flags['enlightened'] = True
+        
+        # Case C: 均势
+        else:
+            final_modifier = raw_momentum * 0.3
+            xin_effect = f"【{xin_level}】势均力敌: 正常发挥"
+        
+        return final_modifier, xin_effect, flags
+    
+    def apply_momentum_to_stats(self, 
+                                base_stats: Dict[str, int],
+                                momentum_state: MomentumState) -> Dict[str, int]:
+        """
+        将势的修正应用到属性上
+        
+        返回最终发挥属性 (Effective Stats)
+        """
+        modifier = momentum_state.final_modifier
+        
+        effective_stats = {}
+        for stat_name, base_value in base_stats.items():
+            # 不同属性受势影响的程度可以不同
+            if stat_name == 'li':  # 力量受影响较大
+                effective_stats[stat_name] = int(base_value * (1 + modifier))
+            elif stat_name == 'shen':  # 身法受影响中等
+                effective_stats[stat_name] = int(base_value * (1 + modifier * 0.8))
+            elif stat_name == 'ti':  # 体质受影响较小
+                effective_stats[stat_name] = int(base_value * (1 + modifier * 0.3))
+            else:
+                effective_stats[stat_name] = base_value
+        
+        return effective_stats
+    
+    def _calculate_combat_power(self, char: DynamicObject) -> float:
+        """计算战斗力"""
+        formula = get_formula("combat_power_formula")
+        if formula:
+            return float(self.evaluator.evaluate(formula, {"char": char}))
+        attrs = char.attributes
+        return attrs.li * 1.5 + attrs.shen * 1.2 + attrs.ti * 1.0
     
     # ----------------------------------------------------------
     # 读招系统
@@ -629,35 +906,8 @@ class CombatEngine:
         return state, logs
     
     # ----------------------------------------------------------
-    # 判定阶段
+    # 判定阶段 (重构)
     # ----------------------------------------------------------
-    def calculate_momentum(self, observer: DynamicObject,
-                          target: DynamicObject) -> float:
-        """计算势"""
-        error_formula = get_formula("observation_error_formula") or "0.2"
-        momentum_formula_str = get_formula("momentum_formula") or "(self_obs / max(1, enemy_obs)) - 1"
-        
-        error = self.evaluator.evaluate(error_formula, {"observer": observer})
-        
-        self_power = self._calculate_combat_power(observer)
-        target_power = self._calculate_combat_power(target)
-        
-        observed_target = target_power * (1 + random.uniform(-error, error))
-        
-        momentum = self.evaluator.evaluate(momentum_formula_str, {
-            "self_obs": self_power,
-            "enemy_obs": observed_target
-        })
-        
-        return max(-1.0, min(1.0, float(momentum)))
-    
-    def _calculate_combat_power(self, char: DynamicObject) -> float:
-        formula = get_formula("combat_power_formula")
-        if formula:
-            return float(self.evaluator.evaluate(formula, {"char": char}))
-        attrs = char.attributes
-        return attrs.li * 1.5 + attrs.shen * 1.2 + attrs.ti * 1.0
-    
     def execute_judgment(self, 
                          player_state: CombatantState,
                          enemy_state: CombatantState,
@@ -666,43 +916,112 @@ class CombatEngine:
         """执行判定阶段"""
         logs = []
         
-        # 1. 更新势
-        player_state.momentum = self.calculate_momentum(player_char, enemy_char)
-        enemy_state.momentum = self.calculate_momentum(enemy_char, player_char)
+        # 1. 观察阶段 - 双方互相观察
+        player_obs = self.observe_enemy(player_char, enemy_char)
+        enemy_obs = self.observe_enemy(enemy_char, player_char)
+        
+        player_state.observation = player_obs
+        enemy_state.observation = enemy_obs
+        
+        logs.append(CombatLog(
+            phase="observation",
+            actor="系统",
+            action="双方观察对手",
+            details={
+                f"{player_state.name}观察": {
+                    "真实战力": round(player_obs.true_combat_power, 1),
+                    "观察战力": round(player_obs.observed_combat_power, 1),
+                    "误差": f"{round((player_obs.observed_combat_power/player_obs.true_combat_power - 1)*100, 1)}%"
+                },
+                f"{enemy_state.name}观察": {
+                    "真实战力": round(enemy_obs.true_combat_power, 1),
+                    "观察战力": round(enemy_obs.observed_combat_power, 1),
+                    "误差": f"{round((enemy_obs.observed_combat_power/enemy_obs.true_combat_power - 1)*100, 1)}%"
+                }
+            }
+        ))
+        
+        # 2. 计算双方的主观势
+        player_momentum = self.calculate_momentum(player_char, player_obs, player_state)
+        enemy_momentum = self.calculate_momentum(enemy_char, enemy_obs, enemy_state)
+        
+        player_state.momentum_state = player_momentum
+        enemy_state.momentum_state = enemy_momentum
         
         logs.append(CombatLog(
             phase="momentum",
             actor="系统",
             action="势的变化",
             details={
-                f"{player_state.name}": round(player_state.momentum, 3),
-                f"{enemy_state.name}": round(enemy_state.momentum, 3)
+                f"{player_state.name}": {
+                    "原始势": round(player_momentum.raw_momentum, 3),
+                    "修正系数": round(player_momentum.final_modifier, 3),
+                    "心志效果": player_momentum.xin_effect
+                },
+                f"{enemy_state.name}": {
+                    "原始势": round(enemy_momentum.raw_momentum, 3),
+                    "修正系数": round(enemy_momentum.final_modifier, 3),
+                    "心志效果": enemy_momentum.xin_effect
+                }
             }
         ))
         
-        # 2. 计算双方防御值
+        # 3. 应用势的修正到属性
+        player_base_stats = {
+            'li': player_char.attributes.li,
+            'shen': player_char.attributes.shen,
+            'ti': player_char.attributes.ti
+        }
+        player_effective_stats = self.apply_momentum_to_stats(player_base_stats, player_momentum)
+        
+        enemy_base_stats = {
+            'li': enemy_char.attributes.li,
+            'shen': enemy_char.attributes.shen,
+            'ti': enemy_char.attributes.ti
+        }
+        enemy_effective_stats = self.apply_momentum_to_stats(enemy_base_stats, enemy_momentum)
+        
+        logs.append(CombatLog(
+            phase="momentum",
+            actor="系统",
+            action="属性发挥",
+            details={
+                f"{player_state.name}": {
+                    "基础力": player_base_stats['li'],
+                    "实际力": player_effective_stats['li'],
+                    "变化": f"{player_effective_stats['li'] - player_base_stats['li']:+d}"
+                },
+                f"{enemy_state.name}": {
+                    "基础力": enemy_base_stats['li'],
+                    "实际力": enemy_effective_stats['li'],
+                    "变化": f"{enemy_effective_stats['li'] - enemy_base_stats['li']:+d}"
+                }
+            }
+        ))
+        
+        # 4. 计算防御值
         player_defense = self._calculate_defense(player_state)
         enemy_defense = self._calculate_defense(enemy_state)
         
-        # 3. 结算玩家的 instant 效果
+        # 5. 结算玩家的招式伤害(使用effective stats)
         player_total_damage = 0
         for move in player_state.selected_moves:
             damage, effect_logs = self._calculate_move_damage(
-                move, player_char, player_state, enemy_defense
+                move, player_char, player_state, enemy_defense, player_effective_stats
             )
             player_total_damage += damage
             logs.extend(effect_logs)
         
-        # 4. 结算敌人的 instant 效果
+        # 6. 结算敌人的招式伤害(使用effective stats)
         enemy_total_damage = 0
         for move in enemy_state.selected_moves:
             damage, effect_logs = self._calculate_move_damage(
-                move, enemy_char, enemy_state, player_defense
+                move, enemy_char, enemy_state, player_defense, enemy_effective_stats
             )
             enemy_total_damage += damage
             logs.extend(effect_logs)
         
-        # 5. 应用伤害
+        # 7. 应用伤害
         enemy_state.xue = max(0, enemy_state.xue - int(player_total_damage))
         player_state.xue = max(0, player_state.xue - int(enemy_total_damage))
         
@@ -722,7 +1041,7 @@ class CombatEngine:
                 details={"目标剩余血": player_state.xue}
             ))
         
-        # 6. 处理治疗效果
+        # 8. 处理治疗效果
         for move in player_state.selected_moves:
             heal_logs = self._apply_heal_effects(move, player_char, player_state)
             logs.extend(heal_logs)
@@ -731,7 +1050,7 @@ class CombatEngine:
             heal_logs = self._apply_heal_effects(move, enemy_char, enemy_state)
             logs.extend(heal_logs)
         
-        # 7. Buff/Debuff 持续时间减少
+        # 9. Buff/Debuff 持续时间减少
         for buff in player_state.buffs:
             buff['duration'] = buff.get('duration', 1) - 1
         for debuff in player_state.debuffs:
@@ -741,11 +1060,11 @@ class CombatEngine:
         for debuff in enemy_state.debuffs:
             debuff['duration'] = debuff.get('duration', 1) - 1
         
-        # 8. 心的成长判定
+        # 10. 心的成长判定
         xin_threshold = get_formula("xin_growth_threshold") or -0.5
         xin_chance = get_formula("xin_growth_chance") or 0.15
         
-        if player_state.momentum < xin_threshold:
+        if player_state.momentum_state.raw_momentum < xin_threshold:
             has_advance = any(m.skill_type == "advance" for m in player_state.selected_moves)
             if has_advance and random.random() < xin_chance:
                 player_state.xin_growth_pending = True
@@ -753,7 +1072,7 @@ class CombatEngine:
                     phase="growth",
                     actor=player_state.name,
                     action="磨练剑心",
-                    details={"说明": "逆境中挺身而出，心性得到磨练"}
+                    details={"说明": "逆境中挺身而出,心性得到磨练"}
                 ))
         
         return player_state, enemy_state, logs
@@ -775,17 +1094,32 @@ class CombatEngine:
     def _calculate_move_damage(self, move: SelectedMove,
                                char: DynamicObject,
                                state: CombatantState,
-                               target_defense: float) -> Tuple[float, List[CombatLog]]:
-        """计算招式伤害"""
+                               target_defense: float,
+                               effective_stats: Dict[str, int]) -> Tuple[float, List[CombatLog]]:
+        """计算招式伤害(使用effective stats)"""
         logs = []
         total_damage = 0
         
         for effect in move.effects:
             if effect.get('type') == 'damage' and effect.get('timing', 'instant') == 'instant':
                 formula = effect.get('formula', '0')
+                
+                # 创建一个临时角色对象,使用effective stats
+                temp_char_dict = {}
+                for key, value in char.__dict__.items():
+                    if isinstance(value, DynamicObject):
+                        temp_char_dict[key] = value.to_dict() if hasattr(value, 'to_dict') else value.__dict__
+                    else:
+                        temp_char_dict[key] = value
+                
+                # 替换属性为effective stats
+                if 'attributes' in temp_char_dict:
+                    for stat_name, stat_value in effective_stats.items():
+                        temp_char_dict['attributes'][stat_name] = stat_value
+                
                 base_damage = self.evaluator.evaluate(formula, {
-                    "user": char,
-                    "momentum": state.momentum
+                    "user": temp_char_dict,
+                    "momentum": state.momentum_state.raw_momentum if state.momentum_state else 0
                 })
                 
                 if state.charge_bonus > 0:
@@ -793,11 +1127,6 @@ class CombatEngine:
                 
                 if move.remaining_bian_bonus > 0:
                     base_damage *= move.remaining_bian_bonus
-                
-                effective_formula = get_formula("effective_stat_formula")
-                if effective_formula:
-                    damage_mod = 1 + state.momentum * 0.2
-                    base_damage *= damage_mod
                 
                 final_damage = max(0, base_damage - target_defense * 0.5)
                 total_damage += final_damage

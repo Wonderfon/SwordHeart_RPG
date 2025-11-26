@@ -21,7 +21,8 @@ from pydantic import BaseModel
 
 from .loader import GAME_DATA, load_all_data, DATA_DIR, get_character, get_skill
 from .engine import (
-    combat_engine, CombatantState, ReadLevel, RoundPhase
+    combat_engine, CombatantState, ReadLevel, RoundPhase,
+    MomentumState, ObservationResult  # 新增这两个
 )
 from .watcher import async_watcher, file_watcher
 
@@ -488,11 +489,14 @@ async def delete_file(file_type: str, file_id: str):
 
 
 # ============================================================
-# 战斗接口 v2.1 - 严格交替选招机制
+# 战斗接口 v2.2 - 适配势与心机制
 # ============================================================
 @app.post("/api/combat/init")
 async def init_combat(request: InitCombatRequest):
-    """初始化战斗"""
+    """
+    初始化战斗
+    新增: 第一回合就计算势
+    """
     player_char = get_character(request.player_id)
     enemy_char = get_character(request.enemy_id)
     
@@ -504,7 +508,20 @@ async def init_combat(request: InitCombatRequest):
     player_state = combat_engine.create_combatant_state(player_char)
     enemy_state = combat_engine.create_combatant_state(enemy_char)
     
-    # 首回合先手判定（先机值都为0，按身属性）
+    # ✨ 新增: 第一回合就进行观察和计算势
+    player_obs = combat_engine.observe_enemy(player_char, enemy_char)
+    enemy_obs = combat_engine.observe_enemy(enemy_char, player_char)
+    
+    player_state.observation = player_obs
+    enemy_state.observation = enemy_obs
+    
+    player_momentum = combat_engine.calculate_momentum(player_char, player_obs, player_state)
+    enemy_momentum = combat_engine.calculate_momentum(enemy_char, enemy_obs, enemy_state)
+    
+    player_state.momentum_state = player_momentum
+    enemy_state.momentum_state = enemy_momentum
+    
+    # 首回合先手判定
     first_actor = combat_engine.determine_first_actor(
         player_state, enemy_state, player_char, enemy_char
     )
@@ -512,17 +529,63 @@ async def init_combat(request: InitCombatRequest):
     player_skills = combat_engine.get_available_skills(player_state, player_char)
     enemy_skills = combat_engine.get_available_skills(enemy_state, enemy_char)
     
+    # 生成初始日志
+    init_logs = [
+        {
+            "phase": "start",
+            "actor": "系统",
+            "action": f"战斗开始! {player_state.name} VS {enemy_state.name}",
+            "details": {
+                "先手": first_actor == 'player' and player_state.name or enemy_state.name
+            }
+        },
+        {
+            "phase": "observation",
+            "actor": "系统",
+            "action": "双方观察对手",
+            "details": {
+                f"{player_state.name}观察": {
+                    "真实战力": round(player_obs.true_combat_power, 1),
+                    "观察战力": round(player_obs.observed_combat_power, 1),
+                    "误差": f"{round((player_obs.observed_combat_power/player_obs.true_combat_power - 1)*100, 1)}%"
+                },
+                f"{enemy_state.name}观察": {
+                    "真实战力": round(enemy_obs.true_combat_power, 1),
+                    "观察战力": round(enemy_obs.observed_combat_power, 1),
+                    "误差": f"{round((enemy_obs.observed_combat_power/enemy_obs.true_combat_power - 1)*100, 1)}%"
+                }
+            }
+        },
+        {
+            "phase": "momentum",
+            "actor": "系统",
+            "action": "势的初始判定",
+            "details": {
+                f"{player_state.name}": {
+                    "原始势": round(player_momentum.raw_momentum, 3),
+                    "修正系数": round(player_momentum.final_modifier, 3),
+                    "心志效果": player_momentum.xin_effect
+                },
+                f"{enemy_state.name}": {
+                    "原始势": round(enemy_momentum.raw_momentum, 3),
+                    "修正系数": round(enemy_momentum.final_modifier, 3),
+                    "心志效果": enemy_momentum.xin_effect
+                }
+            }
+        }
+    ]
+    
     return {
         "success": True,
         "player": player_state.to_dict(),
         "enemy": enemy_state.to_dict(),
         "player_skills": player_skills,
         "enemy_skills": enemy_skills,
-        "current_actor": first_actor,  # 谁先手
+        "current_actor": first_actor,
         "round": 1,
-        "phase": "prepare"
+        "phase": "prepare",
+        "init_logs": init_logs  # 初始日志
     }
-
 
 @app.post("/api/combat/select_move")
 async def select_move(request: SelectMoveRequest):
@@ -698,7 +761,10 @@ async def read_move(request: ReadMoveRequest):
 
 @app.post("/api/combat/judgment")
 async def execute_judgment(request: ExecuteJudgmentRequest):
-    """执行判定阶段"""
+    """
+    执行判定阶段
+    势会在这里重新计算
+    """
     try:
         player_char = get_character(request.player_id)
         enemy_char = get_character(request.enemy_id)
@@ -709,7 +775,7 @@ async def execute_judgment(request: ExecuteJudgmentRequest):
         player_state = _rebuild_combatant_state(request.player_state)
         enemy_state = _rebuild_combatant_state(request.enemy_state)
         
-        # 执行判定
+        # 执行判定(会重新计算观察和势)
         player_state, enemy_state, logs = combat_engine.execute_judgment(
             player_state, enemy_state, player_char, enemy_char
         )
@@ -747,7 +813,7 @@ async def execute_judgment(request: ExecuteJudgmentRequest):
             "logs": [log.to_dict() for log in logs],
             "battle_end": battle_end,
             "winner": winner,
-            "next_first_actor": next_first_actor  # ❗ 下回合谁先手
+            "next_first_actor": next_first_actor
         }
     
     except Exception as e:
@@ -756,15 +822,44 @@ async def execute_judgment(request: ExecuteJudgmentRequest):
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=str(e))
 
-
 def _rebuild_combatant_state(data: Dict) -> CombatantState:
     """从字典重建战斗状态"""
-    from .engine import SelectedMove
+    from .engine import SelectedMove, MomentumState, ObservationResult
     
     state = CombatantState(**{
         k: v for k, v in data.items()
-        if k in CombatantState.__dataclass_fields__
+        if k in ['char_id', 'name', 'xue', 'xue_max', 'qi', 'qi_max', 
+                 'bian', 'bian_max', 'confirmed', 'bian_locked', 
+                 'initiative', 'charge_bonus', 'xin_growth_pending']
     })
+    
+    # 重建势状态
+    if data.get('momentum_state'):
+        mom_data = data['momentum_state']
+        state.momentum_state = MomentumState(
+            char_name=mom_data['name'],
+            raw_momentum=mom_data['raw_momentum'],
+            final_modifier=mom_data['final_modifier'],
+            xin_effect=mom_data.get('xin_effect', ''),
+            is_advantageous=False,
+            is_disadvantageous=False,
+            is_panicked=False,
+            is_enlightened=False
+        )
+    
+    # 重建观察结果
+    if data.get('observation'):
+        obs_data = data['observation']
+        state.observation = ObservationResult(
+            observer_name=obs_data.get('observer', ''),
+            target_name=obs_data.get('target', ''),
+            true_combat_power=obs_data.get('true_power', 0),
+            true_li=0, true_shen=0, true_ti=0,
+            observed_combat_power=obs_data.get('observed_power', 0),
+            observed_li=0, observed_shen=0, observed_ti=0,
+            error_rate=obs_data.get('error_rate', 0)
+        )
+    
     state.selected_moves = []
     state.buffs = data.get('buffs', [])
     state.debuffs = data.get('debuffs', [])
@@ -784,7 +879,6 @@ def _rebuild_combatant_state(data: Dict) -> CombatantState:
         ))
     
     return state
-
 
 # ============================================================
 # 剧情接口

@@ -508,9 +508,9 @@ async def init_combat(request: InitCombatRequest):
     player_state = combat_engine.create_combatant_state(player_char)
     enemy_state = combat_engine.create_combatant_state(enemy_char)
     
-    # ✨ 新增: 第一回合就进行观察和计算势
-    player_obs = combat_engine.observe_enemy(player_char, enemy_char)
-    enemy_obs = combat_engine.observe_enemy(enemy_char, player_char)
+    # ✨ 新增: 第一回合就进行观察和计算势(传入状态以考虑血气)
+    player_obs = combat_engine.observe_enemy(player_char, enemy_char, player_state, enemy_state)
+    enemy_obs = combat_engine.observe_enemy(enemy_char, player_char, enemy_state, player_state)
     
     player_state.observation = player_obs
     enemy_state.observation = enemy_obs
@@ -520,6 +520,10 @@ async def init_combat(request: InitCombatRequest):
     
     player_state.momentum_state = player_momentum
     enemy_state.momentum_state = enemy_momentum
+    
+    # 计算属性分解
+    player_breakdown = combat_engine.get_attribute_breakdown(player_char, player_state)
+    enemy_breakdown = combat_engine.get_attribute_breakdown(enemy_char, enemy_state)
     
     # 首回合先手判定
     first_actor = combat_engine.determine_first_actor(
@@ -581,6 +585,8 @@ async def init_combat(request: InitCombatRequest):
         "enemy": enemy_state.to_dict(),
         "player_skills": player_skills,
         "enemy_skills": enemy_skills,
+        "player_breakdown": player_breakdown,  # 新增
+        "enemy_breakdown": enemy_breakdown,    # 新增
         "current_actor": first_actor,
         "round": 1,
         "phase": "prepare",
@@ -804,12 +810,18 @@ async def execute_judgment(request: ExecuteJudgmentRequest):
         player_skills = combat_engine.get_available_skills(player_state, player_char)
         enemy_skills = combat_engine.get_available_skills(enemy_state, enemy_char)
         
+        # 计算属性分解
+        player_breakdown = combat_engine.get_attribute_breakdown(player_char, player_state)
+        enemy_breakdown = combat_engine.get_attribute_breakdown(enemy_char, enemy_state)
+        
         return {
             "success": True,
             "player": player_state.to_dict(),
             "enemy": enemy_state.to_dict(),
             "player_skills": player_skills,
             "enemy_skills": enemy_skills,
+            "player_breakdown": player_breakdown,
+            "enemy_breakdown": enemy_breakdown,
             "logs": [log.to_dict() for log in logs],
             "battle_end": battle_end,
             "winner": winner,

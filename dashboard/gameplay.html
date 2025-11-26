@@ -16,15 +16,36 @@
         .skill-card {
             transition: all 0.2s ease;
             cursor: pointer;
+            position: relative;
         }
         .skill-card:hover:not(.disabled) {
             transform: translateY(-3px);
             box-shadow: 0 6px 20px rgba(0,0,0,0.4);
         }
+        .skill-card:hover .skill-tooltip {
+            display: block;
+        }
         .skill-card.disabled { opacity: 0.4; cursor: not-allowed; }
         .skill-card.advance { border-color: #dc2626; }
         .skill-card.retreat { border-color: #2563eb; }
         .skill-card.neutral { border-color: #9ca3af; }
+        
+        .skill-tooltip {
+            display: none;
+            position: absolute;
+            bottom: 100%;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 200px;
+            padding: 8px;
+            background: rgba(17, 24, 39, 0.98);
+            border: 1px solid rgba(251, 191, 36, 0.5);
+            border-radius: 6px;
+            font-size: 11px;
+            z-index: 100;
+            margin-bottom: 4px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+        }
         
         .move-slot {
             min-height: 50px;
@@ -217,6 +238,75 @@
                             <div class="h-2 bg-gray-700 rounded overflow-hidden">
                                 <div class="resource-bar h-full bg-gradient-to-r from-cyan-700 to-cyan-500"
                                     :style="{width: percent(enemyState?.bian, enemyState?.bian_max) + '%'}"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ✨ 属性面板 -->
+            <div class="bg-gray-800/90 border-b border-gray-700 p-3">
+                <div class="max-w-6xl mx-auto grid grid-cols-2 gap-4">
+                    <!-- 玩家属性 -->
+                    <div class="bg-gray-900/50 rounded-lg p-3 border border-blue-500/30">
+                        <h3 class="text-sm font-bold text-blue-400 mb-2">📊 {{ playerState?.name }} 的属性</h3>
+                        <div v-if="playerBreakdown" class="grid grid-cols-3 gap-2 text-xs">
+                            <div v-for="(data, attr) in playerBreakdown" :key="attr" class="bg-gray-800/50 rounded p-2">
+                                <div class="text-gray-400 mb-1">{{ getAttrName(attr) }}</div>
+                                <div class="space-y-0.5">
+                                    <div class="flex justify-between">
+                                        <span class="text-gray-500">基础:</span>
+                                        <span class="text-gray-300">{{ data.base }}</span>
+                                    </div>
+                                    <div v-if="data.buff !== 0" class="flex justify-between">
+                                        <span class="text-gray-500">Buff:</span>
+                                        <span :class="data.buff > 0 ? 'text-green-400' : 'text-red-400'">
+                                            {{ data.buff > 0 ? '+' : '' }}{{ data.buff }}
+                                        </span>
+                                    </div>
+                                    <div v-if="data.momentum !== 0" class="flex justify-between">
+                                        <span class="text-gray-500">势心:</span>
+                                        <span :class="data.momentum > 0 ? 'text-purple-400' : 'text-orange-400'">
+                                            {{ data.momentum > 0 ? '+' : '' }}{{ data.momentum }}
+                                        </span>
+                                    </div>
+                                    <div class="flex justify-between border-t border-gray-700 pt-0.5 mt-0.5">
+                                        <span class="text-amber-400 font-bold">实际:</span>
+                                        <span class="text-amber-400 font-bold">{{ data.final }}</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- 敌人属性 -->
+                    <div class="bg-gray-900/50 rounded-lg p-3 border border-red-500/30">
+                        <h3 class="text-sm font-bold text-red-400 mb-2">📊 {{ enemyState?.name }} 的属性</h3>
+                        <div v-if="enemyBreakdown" class="grid grid-cols-3 gap-2 text-xs">
+                            <div v-for="(data, attr) in enemyBreakdown" :key="attr" class="bg-gray-800/50 rounded p-2">
+                                <div class="text-gray-400 mb-1">{{ getAttrName(attr) }}</div>
+                                <div class="space-y-0.5">
+                                    <div class="flex justify-between">
+                                        <span class="text-gray-500">基础:</span>
+                                        <span class="text-gray-300">{{ data.base }}</span>
+                                    </div>
+                                    <div v-if="data.buff !== 0" class="flex justify-between">
+                                        <span class="text-gray-500">Buff:</span>
+                                        <span :class="data.buff > 0 ? 'text-green-400' : 'text-red-400'">
+                                            {{ data.buff > 0 ? '+' : '' }}{{ data.buff }}
+                                        </span>
+                                    </div>
+                                    <div v-if="data.momentum !== 0" class="flex justify-between">
+                                        <span class="text-gray-500">势心:</span>
+                                        <span :class="data.momentum > 0 ? 'text-purple-400' : 'text-orange-400'">
+                                            {{ data.momentum > 0 ? '+' : '' }}{{ data.momentum }}
+                                        </span>
+                                    </div>
+                                    <div class="flex justify-between border-t border-gray-700 pt-0.5 mt-0.5">
+                                        <span class="text-amber-400 font-bold">实际:</span>
+                                        <span class="text-amber-400 font-bold">{{ data.final }}</span>
+                                    </div>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -478,6 +568,17 @@
                                 @click="selectMove('player', skill.id)"
                                 class="skill-card border-2 rounded-lg p-2"
                                 :class="[skill.type, {disabled: !skill.can_use}]">
+                                <!-- Tooltip -->
+                                <div class="skill-tooltip">
+                                    <div class="font-bold text-amber-400 mb-1">{{ skill.name }}</div>
+                                    <div class="text-gray-300 mb-2">{{ skill.description }}</div>
+                                    <div class="text-gray-500">
+                                        <div>类型: {{ getTypeName(skill.type) }}</div>
+                                        <div>分类: {{ skill.category }}</div>
+                                        <div>熟练度: Lv.{{ skill.mastery }}</div>
+                                    </div>
+                                </div>
+                                
                                 <div class="flex items-center justify-between mb-1">
                                     <span class="font-bold text-sm truncate">{{ skill.name }}</span>
                                     <span class="text-xs px-1 py-0.5 rounded" :class="typeBadge(skill.type)">
@@ -564,6 +665,10 @@
             const combatLogs = ref([]);
             const logContainer = ref(null);
             
+            // 属性分解数据
+            const playerBreakdown = ref(null);
+            const enemyBreakdown = ref(null);
+            
             const selectedPlayerChar = computed(() => characters.value[selectedPlayerId.value]);
             const selectedEnemyChar = computed(() => characters.value[selectedEnemyId.value]);
             
@@ -605,6 +710,8 @@
                         enemyState.value = data.enemy;
                         playerSkills.value = data.player_skills;
                         enemySkills.value = data.enemy_skills;
+                        playerBreakdown.value = data.player_breakdown;
+                        enemyBreakdown.value = data.enemy_breakdown;
                         currentActor.value = data.current_actor;
                         
                         gamePhase.value = 'battle';
@@ -655,6 +762,8 @@
                         enemyState.value = data.enemy;
                         playerSkills.value = data.player_skills;
                         enemySkills.value = data.enemy_skills;
+                        playerBreakdown.value = data.player_breakdown;
+                        enemyBreakdown.value = data.enemy_breakdown;
                         currentActor.value = data.current_actor;
                         combatLogs.value.push(...data.logs);
                         scrollToBottom();
@@ -690,6 +799,8 @@
                     if (data.success) {
                         playerState.value = data.player;
                         enemyState.value = data.enemy;
+                        playerBreakdown.value = data.player_breakdown;
+                        enemyBreakdown.value = data.enemy_breakdown;
                         currentActor.value = data.current_actor;
                         combatLogs.value.push(...data.logs);
                         scrollToBottom();
@@ -763,6 +874,8 @@
                         enemyState.value = data.enemy;
                         playerSkills.value = data.player_skills;
                         enemySkills.value = data.enemy_skills;
+                        playerBreakdown.value = data.player_breakdown;
+                        enemyBreakdown.value = data.enemy_breakdown;
                         combatLogs.value.push(...data.logs);
                         
                         if (data.battle_end) {
@@ -813,6 +926,14 @@
                 if (value < -0.3) return 'text-red-400 font-bold';
                 if (value < 0) return 'text-orange-400';
                 return 'text-gray-300';
+            };
+            
+            const getAttrName = (attr) => {
+                const names = {
+                    'li': '力', 'shen': '身', 'ti': '体',
+                    'zhi': '智', 'jue': '觉', 'xin': '心'
+                };
+                return names[attr] || attr;
             };
             
             const percent = (val, max) => Math.max(0, Math.min(100, ((val || 0) / (max || 1)) * 100));
@@ -866,11 +987,12 @@
                 characters, selectedPlayerId, selectedEnemyId,
                 selectedPlayerChar, selectedEnemyChar,
                 player, enemy, playerState, enemyState, playerSkills, enemySkills,
+                playerBreakdown, enemyBreakdown,
                 enemyReadResults, combatLogs, logContainer,
                 startBattle, selectMove, confirmMoves, enemyAISelect, executeJudgment, resetGame,
                 percent, typeColor, typeBadge, getTypeName,
                 getLogStyle, getPhaseStyle, getPhaseName, formatValue,
-                getMomentumStatusClass, getMomentumValueClass
+                getMomentumStatusClass, getMomentumValueClass, getAttrName
             };
         }
     }).mount('#app');

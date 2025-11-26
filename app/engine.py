@@ -411,7 +411,9 @@ class CombatEngine:
     # 观察系统 (NEW)
     # ----------------------------------------------------------
     def observe_enemy(self, observer: DynamicObject, 
-                     target: DynamicObject) -> ObservationResult:
+                     target: DynamicObject,
+                     observer_state: Optional[CombatantState] = None,
+                     target_state: Optional[CombatantState] = None) -> ObservationResult:
         """
         观察敌人,产生带误差的观察结果
         观察误差基于观察者的智和觉
@@ -425,8 +427,8 @@ class CombatEngine:
         error_rate = self.evaluator.evaluate(error_formula, {"observer": observer})
         error_rate = max(0.05, min(0.5, float(error_rate)))
         
-        # 计算真实战斗力
-        true_power = self._calculate_combat_power(target)
+        # 计算真实战斗力(考虑当前血气状态)
+        true_power = self._calculate_combat_power(target, target_state)
         
         # 产生观察误差 (-error_rate 到 +error_rate)
         error_multiplier = 1 + random.uniform(-error_rate, error_rate)
@@ -466,8 +468,8 @@ class CombatEngine:
         计算主观势
         关键: 势是基于观察结果计算的,不是真实属性
         """
-        # 计算自己的战斗力评估
-        self_power = self._calculate_combat_power(observer)
+        # 计算自己的战斗力评估(考虑当前状态)
+        self_power = self._calculate_combat_power(observer, observer_state)
         
         # 计算眼中敌人的战斗力(观察值)
         enemy_power_observed = observer_observation.observed_combat_power
@@ -592,13 +594,115 @@ class CombatEngine:
         
         return effective_stats
     
-    def _calculate_combat_power(self, char: DynamicObject) -> float:
-        """计算战斗力"""
-        formula = get_formula("combat_power_formula")
-        if formula:
-            return float(self.evaluator.evaluate(formula, {"char": char}))
+    def get_attribute_breakdown(self,
+                               char: DynamicObject,
+                               state: CombatantState) -> Dict[str, Dict[str, int]]:
+        """
+        获取属性分解
+        返回: {
+            'li': {'base': 30, 'buff': 5, 'momentum': -3, 'final': 32},
+            'shen': {...}
+        }
+        """
+        breakdown = {}
+        attrs = ['li', 'shen', 'ti', 'zhi', 'jue', 'xin']
+        
+        for attr in attrs:
+            base_value = getattr(char.attributes, attr, 0)
+            
+            # 计算buff影响
+            buff_modifier = 0
+            for buff in state.buffs:
+                buff_name = buff.get('name', '').lower()
+                if attr in buff_name:  # 简化匹配，可以改进
+                    buff_modifier += buff.get('value', 0)
+            
+            for debuff in state.debuffs:
+                debuff_name = debuff.get('name', '').lower()
+                if attr in debuff_name:
+                    buff_modifier += debuff.get('value', 0)
+            
+            # 计算势心影响
+            momentum_modifier = 0
+            if state.momentum_state:
+                modifier = state.momentum_state.final_modifier
+                if attr == 'li':
+                    momentum_modifier = int(base_value * modifier)
+                elif attr == 'shen':
+                    momentum_modifier = int(base_value * modifier * 0.8)
+                elif attr == 'ti':
+                    momentum_modifier = int(base_value * modifier * 0.3)
+            
+            final_value = base_value + buff_modifier + momentum_modifier
+            
+            breakdown[attr] = {
+                'base': base_value,
+                'buff': buff_modifier,
+                'momentum': momentum_modifier,
+                'final': final_value
+            }
+        
+        return breakdown
+    
+    def _calculate_combat_power(self, char: DynamicObject, 
+                                state: Optional[CombatantState] = None) -> float:
+        """
+        计算战斗力(个性化)
+        
+        关键改进:
+        - 不同角色对血、气、力、身等有不同的权重
+        - 血和气的当前值会影响战力评估
+        - 通过combat_power_weights配置个性化
+        """
+        # 获取角色的战力权重配置
+        weights = getattr(char, 'combat_power_weights', None)
+        
+        if weights:
+            # 使用个性化权重
+            if hasattr(weights, '__dict__'):
+                weight_dict = weights.__dict__
+            elif isinstance(weights, dict):
+                weight_dict = weights
+            else:
+                weight_dict = {}
+        else:
+            # 默认权重
+            weight_dict = {
+                'li': 1.5,
+                'shen': 1.2,
+                'ti': 1.0,
+                'zhi': 0.5,
+                'jue': 0.5,
+                'xin': 0.3,
+                'xue_ratio': 0.8,  # 血量比例的权重
+                'qi_ratio': 0.5    # 气量比例的权重
+            }
+        
         attrs = char.attributes
-        return attrs.li * 1.5 + attrs.shen * 1.2 + attrs.ti * 1.0
+        power = 0
+        
+        # 基础属性贡献
+        power += (attrs.li or 0) * weight_dict.get('li', 1.5)
+        power += (attrs.shen or 0) * weight_dict.get('shen', 1.2)
+        power += (attrs.ti or 0) * weight_dict.get('ti', 1.0)
+        power += (attrs.zhi or 0) * weight_dict.get('zhi', 0.5)
+        power += (attrs.jue or 0) * weight_dict.get('jue', 0.5)
+        power += (attrs.xin or 0) * weight_dict.get('xin', 0.3)
+        
+        # 血和气的当前状态影响
+        if state:
+            xue_ratio = state.xue / max(1, state.xue_max)
+            qi_ratio = state.qi / max(1, state.qi_max)
+            
+            # 血量比例影响(怕死的人这个权重会很高)
+            xue_weight = weight_dict.get('xue_ratio', 0.8)
+            power *= (1 + (xue_ratio - 0.5) * xue_weight)
+            
+            # 气量比例影响
+            qi_weight = weight_dict.get('qi_ratio', 0.5)
+            power *= (1 + (qi_ratio - 0.5) * qi_weight)
+        
+        return max(1.0, power)
     
     # ----------------------------------------------------------
     # 读招系统
@@ -916,9 +1020,9 @@ class CombatEngine:
         """执行判定阶段"""
         logs = []
         
-        # 1. 观察阶段 - 双方互相观察
-        player_obs = self.observe_enemy(player_char, enemy_char)
-        enemy_obs = self.observe_enemy(enemy_char, player_char)
+        # 1. 观察阶段 - 双方互相观察(传入当前状态)
+        player_obs = self.observe_enemy(player_char, enemy_char, player_state, enemy_state)
+        enemy_obs = self.observe_enemy(enemy_char, player_char, enemy_state, player_state)
         
         player_state.observation = player_obs
         enemy_state.observation = enemy_obs
@@ -1218,6 +1322,56 @@ class CombatEngine:
                     })
         
         return available
+
+
+# 示例角色YAML配置(添加到文档末尾作为参考):
+"""
+战力权重配置示例:
+
+# 普通角色(默认)
+combat_power_weights:
+  li: 1.5
+  shen: 1.2
+  ti: 1.0
+  zhi: 0.5
+  jue: 0.5
+  xin: 0.3
+  xue_ratio: 0.8  # 血量比例权重
+  qi_ratio: 0.5   # 气量比例权重
+
+# 怕死的角色(血量影响极大)
+combat_power_weights:
+  li: 1.5
+  shen: 1.2
+  ti: 1.0
+  zhi: 0.5
+  jue: 0.5
+  xin: 0.3
+  xue_ratio: 2.0  # 血少时战力评估暴跌!
+  qi_ratio: 0.5
+
+# 悍不畏死的角色(血量影响小)
+combat_power_weights:
+  li: 1.8
+  shen: 1.0
+  ti: 0.5
+  zhi: 0.3
+  jue: 0.5
+  xin: 0.8
+  xue_ratio: 0.2  # 血少也不怕!
+  qi_ratio: 0.3
+
+# 依赖内力的角色(气量影响大)
+combat_power_weights:
+  li: 1.0
+  shen: 1.5
+  ti: 0.8
+  zhi: 0.8
+  jue: 0.8
+  xin: 0.5
+  xue_ratio: 0.6
+  qi_ratio: 1.5  # 气少战力大减!
+"""
 
 
 # ============================================================

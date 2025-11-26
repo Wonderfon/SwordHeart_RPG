@@ -1,5 +1,5 @@
 # ============================================================
-# 剑之心 (SwordHeart) - 基础招式集
+# 剑之心 (SwordHeart) - 基础招式集 v2.0
 # ============================================================
 
 # ----------------------------------------------------------
@@ -11,10 +11,15 @@
   category: "基础剑法"
   description: "最基本的横向斩击，朴实无华但实用。"
   
-  cost_formula: "max(1, 2 - (mastery * 0.1))"
+  cost_bian: "max(1, 1.5 - (mastery * 0.05))"
+  cost_qi: "0"
+  
+  stealth: 0.0              # 完全没有隐蔽性
+  knowledge_tag: "基础剑法"
   
   effects:
     - type: "damage"
+      timing: "instant"
       name: "横斩伤害"
       formula: "user.attributes.li * 0.8"
 
@@ -27,13 +32,19 @@
   category: "基础剑法"
   description: "快速前刺，牺牲威力换取速度。"
   
-  cost_formula: "max(1, 3 - (user.attributes.shen * 0.02) - (mastery * 0.15))"
+  cost_bian: "max(1.5, 3 - (user.attributes.shen * 0.02) - (mastery * 0.15))"
+  cost_qi: "5"
+  
+  stealth: 0.3              # 速度快，较难读
+  knowledge_tag: "基础剑法"
   
   effects:
     - type: "damage"
+      timing: "instant"
       name: "突刺伤害"
       formula: "user.attributes.li * 0.6 + user.attributes.shen * 0.3"
     - type: "priority"
+      timing: "persistent"
       name: "先手"
       value: 10
 
@@ -46,10 +57,15 @@
   category: "拳脚功夫"
   description: "简单粗暴的重拳出击。"
   
-  cost_formula: "max(1, 2 - (mastery * 0.1))"
+  cost_bian: "max(1, 1.5 - (mastery * 0.1))"
+  cost_qi: "0"
+  
+  stealth: 0.0
+  knowledge_tag: "拳脚功夫"
   
   effects:
     - type: "damage"
+      timing: "instant"
       name: "重拳伤害"
       formula: "user.attributes.li * 0.9"
 
@@ -62,15 +78,21 @@
   category: "野路子"
   description: "不顾防守的狂野攻击，威力大但破绽明显。"
   
-  cost_formula: "max(2, 4 - (mastery * 0.2))"
+  cost_bian: "max(2, 3 - (mastery * 0.2))"
+  cost_qi: "0"
+  
+  stealth: 0.0              # 大开大合，完全能看清
+  knowledge_tag: "野路子"
   
   effects:
     - type: "damage"
+      timing: "instant"
       name: "挥砍伤害"
       formula: "user.attributes.li * 1.5"
     - type: "debuff"
-      name: "self_defense_down"
+      timing: "persistent"  # 选中时立即暴露破绽
       target: "self"
+      name: "self_defense_down"
       description: "破绽"
       value: -15
       duration: 1
@@ -84,14 +106,68 @@
   category: "基础"
   description: "摆出防御姿态，减少受到的伤害。"
   
-  cost_formula: "1"
+  cost_bian: "1"
+  cost_qi: "0"
+  
+  stealth: 0.0
+  knowledge_tag: null       # 通用招式，无需特定知识
   
   effects:
     - type: "buff"
+      timing: "persistent"
       name: "defense_up"
       description: "防御姿态"
       value: 30
       duration: 1
-    - type: "bian_recovery"
-      name: "蓄势"
-      formula: "1"
+
+# ----------------------------------------------------------
+# 调息 (恢复气)
+# ----------------------------------------------------------
+- id: "skill_meditate"
+  name: "调息"
+  type: "neutral"
+  category: "心法"
+  description: "调整呼吸，恢复内力。使用后无法变招。"
+  
+  cost_bian: "2"
+  cost_qi: "0"
+  
+  stealth: 0.1
+  knowledge_tag: null
+  lock_bian: true           # 使用后锁定，无法继续变招
+  
+  effects:
+    - type: "recover"
+      timing: "persistent"  # 立即恢复
+      target: "qi"
+      name: "恢复内力"
+      formula: "15 + user.attributes.xin * 0.2"
+    - type: "buff"
+      timing: "persistent"
+      name: "专注"
+      description: "调息带来的专注"
+      value: 5
+      duration: 1
+
+# ----------------------------------------------------------
+# 蓄力 (增强下一招)
+# ----------------------------------------------------------
+- id: "skill_charge"
+  name: "蓄力"
+  type: "neutral"
+  category: "基础"
+  description: "蓄积力量，增强下一个招式的效果。"
+  
+  cost_bian: "1.5"
+  cost_qi: "5"
+  
+  stealth: 0.2
+  knowledge_tag: null
+  
+  effects:
+    - type: "charge"
+      timing: "persistent"
+      name: "蓄力状态"
+      description: "下一个招式效果+30%"
+      bonus: 0.3
+      duration: 1           # 持续到使用下一个攻击招式

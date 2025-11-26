@@ -1,5 +1,5 @@
 # ============================================================
-# 剑之心 (SwordHeart) - BOSS专属招式
+# 剑之心 (SwordHeart) - BOSS专属招式 v2.0
 # ============================================================
 
 # ----------------------------------------------------------
@@ -11,21 +11,29 @@
   category: "虎形刀法"
   description: "如猛虎下山，一刀劈出，势不可挡。传闻此招曾一刀斩断官府的铁门。"
   
-  cost_formula: "max(3, 6 - (mastery * 0.3))"
+  cost_bian: "max(3, 5 - (mastery * 0.3))"
+  cost_qi: "15"
+  
+  stealth: 0.25             # 中等隐蔽性
+  knowledge_tag: "虎形刀法"
   
   effects:
     - type: "damage"
+      timing: "instant"
       name: "虎啸伤害"
       formula: "user.attributes.li * 1.8"
     - type: "debuff"
-      name: "震慑"
+      timing: "instant"
       target: "enemy"
+      name: "震慑"
       description: "目标被气势震慑"
       value: -10
       duration: 2
     - type: "momentum_shift"
+      timing: "instant"
+      target: "enemy"
       name: "气势压制"
-      formula: "-0.15"  # 降低对手势
+      formula: "-0.15"
 
 # ----------------------------------------------------------
 # 铁山靠 - 近身撞击
@@ -36,42 +44,54 @@
   category: "外家功夫"
   description: "以铁塔般的身躯撞向敌人，简单粗暴但威力惊人。"
   
-  cost_formula: "max(2, 4 - (user.attributes.ti * 0.02) - (mastery * 0.2))"
+  cost_bian: "max(2, 3.5 - (user.attributes.ti * 0.02) - (mastery * 0.2))"
+  cost_qi: "10"
+  
+  stealth: 0.05             # 很容易看出来
+  knowledge_tag: "外家功夫"
   
   effects:
     - type: "damage"
+      timing: "instant"
       name: "撞击伤害"
       formula: "user.attributes.ti * 0.8 + user.attributes.li * 0.5"
     - type: "debuff"
-      name: "击退"
+      timing: "instant"
       target: "enemy"
+      name: "击退"
       description: "目标被击退，下回合攻击力降低"
       value: -15
       duration: 1
 
 # ----------------------------------------------------------
-# 横扫千军 - 范围攻击
+# 横扫千军 - 大范围攻击
 # ----------------------------------------------------------
 - id: "skill_sweep_army"
   name: "横扫千军"
   type: "advance"
-  category: "刀法"
-  description: "大开大合的横扫攻击，适合对付多个敌人，单体战斗中威力略逊。"
+  category: "虎形刀法"
+  description: "大开大合的横扫攻击，气势磅礴。"
   
-  cost_formula: "max(4, 7 - (mastery * 0.35))"
+  cost_bian: "max(4, 6 - (mastery * 0.35))"
+  cost_qi: "20"
+  
+  stealth: 0.0              # 大开大合完全能看清
+  knowledge_tag: "虎形刀法"
   
   effects:
     - type: "damage"
+      timing: "instant"
       name: "横扫伤害"
       formula: "user.attributes.li * 1.3"
-    - type: "self_buff"
+    - type: "buff"
+      timing: "persistent"
       name: "气势如虹"
       description: "发动大招后气势提升"
       value: 10
       duration: 1
 
 # ----------------------------------------------------------
-# 虎视眈眈 - 观察技能
+# 虎视眈眈 - 观察蓄力技能
 # ----------------------------------------------------------
 - id: "skill_tiger_gaze"
   name: "虎视眈眈"
@@ -79,17 +99,61 @@
   category: "心法"
   description: "如猛虎伏草，静观其变，寻找敌人的破绽。"
   
-  cost_formula: "2"
+  cost_bian: "2"
+  cost_qi: "0"
+  
+  stealth: 0.4              # 隐蔽性较高
+  knowledge_tag: "虎形刀法"
   
   effects:
     - type: "buff"
+      timing: "persistent"
       name: "洞察"
-      description: "提升观察精度"
-      value: 20
-      duration: 2
-    - type: "bian_recovery"
-      name: "蓄力"
-      formula: "2"
-    - type: "momentum_shift"
+      description: "提升读招等级+1"
+      special: "read_level_up"
+      value: 1
+      duration: 1
+    - type: "charge"
+      timing: "persistent"
       name: "蓄势待发"
+      description: "下一个攻击招式+20%"
+      bonus: 0.2
+      duration: 1
+    - type: "momentum_shift"
+      timing: "instant"
+      name: "蓄势"
       formula: "0.1"
+
+# ----------------------------------------------------------
+# 运气疗伤 - 恢复技能
+# ----------------------------------------------------------
+- id: "skill_qi_recovery"
+  name: "运气疗伤"
+  type: "retreat"
+  category: "内功"
+  description: "运转内力，恢复气血。"
+  
+  cost_bian: "3"
+  cost_qi: "0"
+  
+  stealth: 0.2
+  knowledge_tag: "内功"
+  lock_bian: true           # 使用后无法继续变招
+  
+  effects:
+    - type: "recover"
+      timing: "persistent"
+      target: "qi"
+      name: "恢复内力"
+      formula: "20 + user.attributes.xin * 0.3"
+    - type: "heal"
+      timing: "instant"
+      target: "xue"
+      name: "恢复血量"
+      formula: "user.attributes.ti * 0.15"
+    - type: "buff"
+      timing: "persistent"
+      name: "defense_up"
+      description: "疗伤时的防御姿态"
+      value: 15
+      duration: 1

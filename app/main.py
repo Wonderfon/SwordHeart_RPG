@@ -1,38 +1,41 @@
 """
-剑之心 (SwordHeart) - FastAPI 主入口
-提供 REST API 和 WebSocket 实时更新
+剑之心 (SwordHeart) - FastAPI 主入口 v2.1
+修复文件查找逻辑，支持交替选招机制
 """
 
 import asyncio
 import logging
+import random
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from contextlib import asynccontextmanager
 from datetime import datetime
 
+import yaml
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import HTMLResponse, FileResponse
+from fastapi.responses import HTMLResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-# 导入内部模块
-from .loader import GAME_DATA, load_all_data, DATA_DIR
-from .engine import combat_engine, simulate_round, preview_combat, CombatantState
+from .loader import GAME_DATA, load_all_data, DATA_DIR, get_character, get_skill
+from .engine import (
+    combat_engine, CombatantState, ReadLevel, RoundPhase
+)
 from .watcher import async_watcher, file_watcher
 
 # ============================================================
 # 配置参数
 # ============================================================
 APP_TITLE = "剑之心 (SwordHeart)"
-APP_VERSION = "1.0.0"
+APP_VERSION = "2.1.0"
 APP_DESCRIPTION = "数据驱动的中式武侠 RPG 引擎"
 HOST = "0.0.0.0"
 PORT = 8000
 DEBUG = True
 LOG_LEVEL = logging.INFO
 
-# 路径配置
 BASE_DIR = Path(__file__).parent.parent
 DASHBOARD_DIR = BASE_DIR / "dashboard"
 
@@ -47,37 +50,110 @@ logger = logging.getLogger("SwordHeart.API")
 
 
 # ============================================================
-# Pydantic 模型（请求/响应）
+# Pydantic 模型
 # ============================================================
-class CombatPreviewRequest(BaseModel):
-    """战斗预览请求"""
-    attacker_id: str
-    defender_id: str
+class InitCombatRequest(BaseModel):
+    player_id: str
+    enemy_id: str
+
+
+class SelectMoveRequest(BaseModel):
     skill_id: str
+    actor: str  # "player" or "enemy"
+    player_state: Dict[str, Any]
+    enemy_state: Dict[str, Any]
 
 
-class SimulateRoundRequest(BaseModel):
-    """战斗回合模拟请求"""
-    attacker_id: str
-    defender_id: str
+class ConfirmMovesRequest(BaseModel):
+    actor: str  # "player" or "enemy"
+    player_state: Dict[str, Any]
+    enemy_state: Dict[str, Any]
+
+
+class ReadMoveRequest(BaseModel):
+    observer_id: str
+    target_id: str
     skill_id: str
-    round_num: int = 1
-    attacker_state: Optional[Dict[str, Any]] = None
-    defender_state: Optional[Dict[str, Any]] = None
+    observer_state: Optional[Dict[str, Any]] = None
 
 
-class FormulaTestRequest(BaseModel):
-    """公式测试请求"""
-    formula: str
-    context: Dict[str, Any] = {}
+class ExecuteJudgmentRequest(BaseModel):
+    player_id: str
+    enemy_id: str
+    player_state: Dict[str, Any]
+    enemy_state: Dict[str, Any]
+
+
+class SaveFileRequest(BaseModel):
+    file_type: str
+    file_id: str
+    content: str
+
+
+# ============================================================
+# 文件查找辅助函数
+# ============================================================
+def find_character_file(char_id: str) -> Optional[Path]:
+    """根据角色ID查找对应的YAML文件"""
+    char_dir = DATA_DIR / "characters"
+    if not char_dir.exists():
+        return None
+    
+    # 先尝试直接匹配文件名
+    direct_path = char_dir / f"{char_id}.yaml"
+    if direct_path.exists():
+        return direct_path
+    
+    # 遍历所有yaml文件，检查内部ID
+    for file_path in char_dir.glob("*.yaml"):
+        try:
+            with open(file_path, 'r', encoding='utf-8') as f:
+                data = yaml.safe_load(f)
+                if isinstance(data, dict) and data.get('id') == char_id:
+                    return file_path
+        except Exception:
+            continue
+    
+    return None
+
+
+def find_skill_file(skill_id: str) -> Optional[tuple]:
+    """
+    根据招式ID查找对应的YAML文件
+    返回 (文件路径, 是否列表格式, 列表中的索引)
+    """
+    skill_dir = DATA_DIR / "skills"
+    if not skill_dir.exists():
+        return None
+    
+    # 先尝试直接匹配文件名
+    direct_path = skill_dir / f"{skill_id}.yaml"
+    if direct_path.exists():
+        return (direct_path, False, -1)
+    
+    # 遍历所有yaml文件
+    for file_path in skill_dir.glob("*.yaml"):
+        try:
+            with open(file_path, 'r', encoding='utf-8') as f:
+                data = yaml.safe_load(f)
+                
+                if isinstance(data, list):
+                    # 列表格式，查找匹配的招式
+                    for idx, skill in enumerate(data):
+                        if isinstance(skill, dict) and skill.get('id') == skill_id:
+                            return (file_path, True, idx)
+                elif isinstance(data, dict) and data.get('id') == skill_id:
+                    return (file_path, False, -1)
+        except Exception:
+            continue
+    
+    return None
 
 
 # ============================================================
 # WebSocket 连接管理
 # ============================================================
 class ConnectionManager:
-    """WebSocket 连接管理器"""
-    
     def __init__(self):
         self.active_connections: List[WebSocket] = []
     
@@ -87,43 +163,36 @@ class ConnectionManager:
         logger.info(f"WebSocket 连接建立，当前连接数: {len(self.active_connections)}")
     
     def disconnect(self, websocket: WebSocket):
-        self.active_connections.remove(websocket)
+        if websocket in self.active_connections:
+            self.active_connections.remove(websocket)
         logger.info(f"WebSocket 连接断开，当前连接数: {len(self.active_connections)}")
     
     async def broadcast(self, message: Dict[str, Any]):
-        """广播消息到所有连接"""
         disconnected = []
         for connection in self.active_connections:
             try:
                 await connection.send_json(message)
             except Exception:
                 disconnected.append(connection)
-        
         for conn in disconnected:
-            self.active_connections.remove(conn)
+            if conn in self.active_connections:
+                self.active_connections.remove(conn)
 
 
 manager = ConnectionManager()
 
 
 # ============================================================
-# 应用生命周期管理
+# 应用生命周期
 # ============================================================
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """应用启动和关闭时的处理"""
-    # 启动时
     logger.info("=" * 60)
     logger.info(f"{APP_TITLE} v{APP_VERSION} 启动中...")
     logger.info("=" * 60)
     
-    # 加载游戏数据
     load_all_data()
-    
-    # 启动文件监听
     await async_watcher.start()
-    
-    # 启动变更广播任务
     asyncio.create_task(broadcast_changes())
     
     logger.info(f"服务已启动: http://localhost:{PORT}")
@@ -132,14 +201,12 @@ async def lifespan(app: FastAPI):
     
     yield
     
-    # 关闭时
     logger.info("服务关闭中...")
     await async_watcher.stop()
     logger.info("服务已关闭")
 
 
 async def broadcast_changes():
-    """广播文件变更到 WebSocket 客户端"""
     while True:
         try:
             change_info = await async_watcher.wait_for_change(timeout=1.0)
@@ -155,7 +222,7 @@ async def broadcast_changes():
 
 
 # ============================================================
-# FastAPI 应用实例
+# FastAPI 应用
 # ============================================================
 app = FastAPI(
     title=APP_TITLE,
@@ -164,7 +231,6 @@ app = FastAPI(
     lifespan=lifespan
 )
 
-# CORS 配置
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -173,23 +239,15 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-
-# ============================================================
-# 静态文件服务
-# ============================================================
 if DASHBOARD_DIR.exists():
     app.mount("/dashboard", StaticFiles(directory=DASHBOARD_DIR, html=True), name="dashboard")
 
 
 # ============================================================
-# API 路由
+# 数据接口
 # ============================================================
-
-# ---------- 数据接口 ----------
-
 @app.get("/api/data")
 async def get_all_data():
-    """获取所有已加载的游戏数据"""
     return {
         "success": True,
         "data": GAME_DATA.to_dict(),
@@ -199,7 +257,6 @@ async def get_all_data():
 
 @app.get("/api/data/characters")
 async def get_characters():
-    """获取所有角色"""
     return {
         "success": True,
         "data": {k: v.to_dict() for k, v in GAME_DATA.characters.items()}
@@ -207,20 +264,15 @@ async def get_characters():
 
 
 @app.get("/api/data/characters/{char_id}")
-async def get_character(char_id: str):
-    """获取指定角色"""
+async def get_character_api(char_id: str):
     char = GAME_DATA.characters.get(char_id)
     if not char:
         raise HTTPException(status_code=404, detail=f"角色不存在: {char_id}")
-    return {
-        "success": True,
-        "data": char.to_dict()
-    }
+    return {"success": True, "data": char.to_dict()}
 
 
 @app.get("/api/data/skills")
 async def get_skills():
-    """获取所有招式"""
     return {
         "success": True,
         "data": {k: v.to_dict() for k, v in GAME_DATA.skills.items()}
@@ -228,20 +280,15 @@ async def get_skills():
 
 
 @app.get("/api/data/skills/{skill_id}")
-async def get_skill(skill_id: str):
-    """获取指定招式"""
+async def get_skill_api(skill_id: str):
     skill = GAME_DATA.skills.get(skill_id)
     if not skill:
         raise HTTPException(status_code=404, detail=f"招式不存在: {skill_id}")
-    return {
-        "success": True,
-        "data": skill.to_dict()
-    }
+    return {"success": True, "data": skill.to_dict()}
 
 
 @app.get("/api/data/formulas")
 async def get_formulas():
-    """获取所有公式配置"""
     return {
         "success": True,
         "data": GAME_DATA.formulas.to_dict() if GAME_DATA.formulas else {}
@@ -250,116 +297,563 @@ async def get_formulas():
 
 @app.get("/api/data/stories")
 async def get_stories():
-    """获取所有剧情"""
-    return {
-        "success": True,
-        "data": GAME_DATA.stories
-    }
+    return {"success": True, "data": GAME_DATA.stories}
 
 
-@app.get("/api/data/stories/{story_id}")
-async def get_story(story_id: str):
-    """获取指定剧情"""
-    story = GAME_DATA.stories.get(story_id)
-    if not story:
-        raise HTTPException(status_code=404, detail=f"剧情不存在: {story_id}")
-    return {
-        "success": True,
-        "data": story
-    }
-
-
-# ---------- 战斗接口 ----------
-
-@app.post("/api/combat/preview")
-async def combat_preview(request: CombatPreviewRequest):
-    """
-    战斗预览 - 计算但不执行
-    用于 Dashboard 的公式沙盒
-    """
+# ============================================================
+# 文件编辑接口 - 修复版
+# ============================================================
+@app.get("/api/file/{file_type}/{file_id}")
+async def get_file_content(file_type: str, file_id: str):
+    """获取文件原始内容 - 修复版，支持ID查找"""
     try:
-        result = preview_combat(
-            request.attacker_id,
-            request.defender_id,
-            request.skill_id
-        )
-        return result
+        if file_type == "character":
+            file_path = find_character_file(file_id)
+            if not file_path:
+                raise HTTPException(status_code=404, detail=f"角色文件不存在: {file_id}")
+            
+            with open(file_path, 'r', encoding='utf-8') as f:
+                content = f.read()
+            
+            return {
+                "success": True,
+                "content": content,
+                "path": str(file_path),
+                "filename": file_path.name,
+                "file_id": file_path.stem  # 实际文件名（不含扩展名）
+            }
+        
+        elif file_type == "skill":
+            result = find_skill_file(file_id)
+            if not result:
+                raise HTTPException(status_code=404, detail=f"招式文件不存在: {file_id}")
+            
+            file_path, is_list, idx = result
+            
+            with open(file_path, 'r', encoding='utf-8') as f:
+                content = f.read()
+            
+            return {
+                "success": True,
+                "content": content,
+                "path": str(file_path),
+                "filename": file_path.name,
+                "file_id": file_path.stem,
+                "is_list": is_list,
+                "skill_index": idx
+            }
+        
+        elif file_type == "formula":
+            file_path = DATA_DIR / "config" / "formulas.yaml"
+            if not file_path.exists():
+                raise HTTPException(status_code=404, detail="公式配置文件不存在")
+            
+            with open(file_path, 'r', encoding='utf-8') as f:
+                content = f.read()
+            
+            return {
+                "success": True,
+                "content": content,
+                "path": str(file_path),
+                "filename": file_path.name
+            }
+        
+        elif file_type == "story":
+            file_path = DATA_DIR / "story" / f"{file_id}.md"
+            if not file_path.exists():
+                raise HTTPException(status_code=404, detail=f"剧情文件不存在: {file_id}")
+            
+            with open(file_path, 'r', encoding='utf-8') as f:
+                content = f.read()
+            
+            return {
+                "success": True,
+                "content": content,
+                "path": str(file_path),
+                "filename": file_path.name
+            }
+        
+        else:
+            raise HTTPException(status_code=400, detail=f"未知文件类型: {file_type}")
+    
+    except HTTPException:
+        raise
     except Exception as e:
-        logger.error(f"战斗预览失败: {e}")
+        logger.error(f"读取文件失败: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.post("/api/combat/simulate_round")
-async def api_simulate_round(request: SimulateRoundRequest):
-    """
-    模拟一个战斗回合
-    """
+@app.post("/api/save")
+async def save_file(request: SaveFileRequest):
+    """保存文件内容"""
     try:
-        # 构建状态对象
-        attacker_state = None
-        defender_state = None
+        file_type = request.file_type
+        file_id = request.file_id
+        content = request.content
         
-        if request.attacker_state:
-            attacker_state = CombatantState(**request.attacker_state)
-        if request.defender_state:
-            defender_state = CombatantState(**request.defender_state)
-        
-        result = simulate_round(
-            request.attacker_id,
-            request.defender_id,
-            request.skill_id,
-            attacker_state,
-            defender_state,
-            request.round_num
-        )
-        
-        return result.to_dict()
-        
-    except Exception as e:
-        logger.error(f"战斗模拟失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.post("/api/formula/test")
-async def test_formula(request: FormulaTestRequest):
-    """
-    测试公式计算
-    """
-    try:
-        from .engine import FormulaEvaluator
-        from .loader import DynamicObject
-        
-        evaluator = FormulaEvaluator()
-        
-        # 将上下文中的字典转换为 DynamicObject
-        context = {}
-        for key, value in request.context.items():
-            if isinstance(value, dict):
-                context[key] = DynamicObject(value)
+        # 确定文件路径
+        if file_type == "character":
+            # 先查找已存在的文件
+            existing = find_character_file(file_id)
+            if existing:
+                file_path = existing
             else:
-                context[key] = value
+                file_path = DATA_DIR / "characters" / f"{file_id}.yaml"
         
-        result = evaluator.evaluate(request.formula, context)
+        elif file_type == "skill":
+            result = find_skill_file(file_id)
+            if result:
+                file_path = result[0]
+            else:
+                file_path = DATA_DIR / "skills" / f"{file_id}.yaml"
+        
+        elif file_type == "formula":
+            file_path = DATA_DIR / "config" / "formulas.yaml"
+        
+        elif file_type == "story":
+            file_path = DATA_DIR / "story" / f"{file_id}.md"
+        
+        else:
+            raise HTTPException(status_code=400, detail=f"未知文件类型: {file_type}")
+        
+        # 验证YAML格式
+        if file_type != "story":
+            try:
+                yaml.safe_load(content)
+            except yaml.YAMLError as e:
+                raise HTTPException(status_code=400, detail=f"YAML格式错误: {e}")
+        
+        # 确保目录存在
+        file_path.parent.mkdir(parents=True, exist_ok=True)
+        
+        # 写入文件
+        with open(file_path, 'w', encoding='utf-8') as f:
+            f.write(content)
+        
+        logger.info(f"文件保存成功: {file_path}")
+        
+        # 触发热更新
+        from .loader import reload_single_file
+        reload_single_file(file_path)
         
         return {
             "success": True,
-            "formula": request.formula,
-            "result": result
+            "message": f"文件保存成功: {file_path.name}",
+            "path": str(file_path)
         }
-        
+    
+    except HTTPException:
+        raise
     except Exception as e:
+        logger.error(f"保存文件失败: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.delete("/api/delete/{file_type}/{file_id}")
+async def delete_file(file_type: str, file_id: str):
+    """删除文件"""
+    try:
+        if file_type == "character":
+            file_path = find_character_file(file_id)
+        elif file_type == "skill":
+            result = find_skill_file(file_id)
+            file_path = result[0] if result else None
+        elif file_type == "story":
+            file_path = DATA_DIR / "story" / f"{file_id}.md"
+            if not file_path.exists():
+                file_path = None
+        else:
+            raise HTTPException(status_code=400, detail=f"不支持删除此类型: {file_type}")
+        
+        if not file_path or not file_path.exists():
+            raise HTTPException(status_code=404, detail=f"文件不存在: {file_id}")
+        
+        file_path.unlink()
+        logger.info(f"文件删除成功: {file_path}")
+        
+        load_all_data()
+        
         return {
-            "success": False,
-            "formula": request.formula,
-            "error": str(e)
+            "success": True,
+            "message": f"文件删除成功: {file_path.name}"
         }
+    
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"删除文件失败: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
 
 
-# ---------- 系统接口 ----------
+# ============================================================
+# 战斗接口 v2.1 - 交替选招机制
+# ============================================================
+@app.post("/api/combat/init")
+async def init_combat(request: InitCombatRequest):
+    """初始化战斗"""
+    player_char = get_character(request.player_id)
+    enemy_char = get_character(request.enemy_id)
+    
+    if not player_char:
+        raise HTTPException(status_code=404, detail=f"玩家角色不存在: {request.player_id}")
+    if not enemy_char:
+        raise HTTPException(status_code=404, detail=f"敌人角色不存在: {request.enemy_id}")
+    
+    player_state = combat_engine.create_combatant_state(player_char)
+    enemy_state = combat_engine.create_combatant_state(enemy_char)
+    
+    # 首回合先手判定（先机值都为0，按身属性）
+    first_actor = combat_engine.determine_first_actor(
+        player_state, enemy_state, player_char, enemy_char
+    )
+    
+    player_skills = combat_engine.get_available_skills(player_state, player_char)
+    enemy_skills = combat_engine.get_available_skills(enemy_state, enemy_char)
+    
+    return {
+        "success": True,
+        "player": player_state.to_dict(),
+        "enemy": enemy_state.to_dict(),
+        "player_skills": player_skills,
+        "enemy_skills": enemy_skills,
+        "current_actor": first_actor,  # "player" or "enemy"
+        "round": 1,
+        "phase": "prepare"
+    }
 
+
+@app.post("/api/combat/select_move")
+async def select_move(request: SelectMoveRequest):
+    """选择招式（交替选招）"""
+    try:
+        from .engine import SelectedMove
+        
+        # 确定当前行动者
+        actor = request.actor
+        
+        # 重建状态
+        player_state = _rebuild_combatant_state(request.player_state)
+        enemy_state = _rebuild_combatant_state(request.enemy_state)
+        
+        # 获取角色和招式
+        if actor == "player":
+            char = get_character(request.player_state['char_id'])
+            state = player_state
+        else:
+            char = get_character(request.enemy_state['char_id'])
+            state = enemy_state
+        
+        skill = get_skill(request.skill_id)
+        
+        if not skill:
+            raise HTTPException(status_code=404, detail=f"招式不存在: {request.skill_id}")
+        
+        # 检查是否可以选择
+        can_use, reason = combat_engine.can_select_move(state, skill, char)
+        if not can_use:
+            return {
+                "success": False,
+                "error": reason,
+                "player": player_state.to_dict(),
+                "enemy": enemy_state.to_dict()
+            }
+        
+        # 选择招式
+        state, logs = combat_engine.select_move(state, char, skill)
+        
+        # 更新对应状态
+        if actor == "player":
+            player_state = state
+            player_char = char
+            enemy_char = get_character(request.enemy_state['char_id'])
+        else:
+            enemy_state = state
+            enemy_char = char
+            player_char = get_character(request.player_state['char_id'])
+        
+        # 获取双方可用招式
+        player_skills = combat_engine.get_available_skills(player_state, player_char)
+        enemy_skills = combat_engine.get_available_skills(enemy_state, enemy_char)
+        
+        return {
+            "success": True,
+            "player": player_state.to_dict(),
+            "enemy": enemy_state.to_dict(),
+            "player_skills": player_skills,
+            "enemy_skills": enemy_skills,
+            "logs": [log.to_dict() for log in logs]
+        }
+    
+    except Exception as e:
+        logger.error(f"选择招式失败: {e}")
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/combat/confirm")
+async def confirm_moves(request: ConfirmMovesRequest):
+    """确定出招"""
+    try:
+        actor = request.actor
+        
+        player_state = _rebuild_combatant_state(request.player_state)
+        enemy_state = _rebuild_combatant_state(request.enemy_state)
+        
+        if actor == "player":
+            player_state, logs = combat_engine.confirm_moves(player_state)
+        else:
+            enemy_state, logs = combat_engine.confirm_moves(enemy_state)
+        
+        # 检查双方是否都已确定
+        both_confirmed = player_state.confirmed and enemy_state.confirmed
+        
+        return {
+            "success": True,
+            "player": player_state.to_dict(),
+            "enemy": enemy_state.to_dict(),
+            "logs": [log.to_dict() for log in logs],
+            "both_confirmed": both_confirmed,
+            "ready_for_judgment": both_confirmed
+        }
+    
+    except Exception as e:
+        logger.error(f"确定出招失败: {e}")
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/combat/read_move")
+async def read_move(request: ReadMoveRequest):
+    """读招"""
+    observer = get_character(request.observer_id)
+    target = get_character(request.target_id)
+    skill = get_skill(request.skill_id)
+    
+    if not all([observer, target, skill]):
+        raise HTTPException(status_code=404, detail="角色或招式不存在")
+    
+    if request.observer_state:
+        observer_state = _rebuild_combatant_state(request.observer_state)
+    else:
+        observer_state = combat_engine.create_combatant_state(observer)
+    
+    level = combat_engine.calculate_read_level(observer, target, skill, observer_state)
+    result = combat_engine.get_visible_move_info(skill, level)
+    
+    return {
+        "success": True,
+        "read_result": result.to_dict()
+    }
+
+
+@app.post("/api/combat/judgment")
+async def execute_judgment(request: ExecuteJudgmentRequest):
+    """执行判定阶段"""
+    try:
+        player_char = get_character(request.player_id)
+        enemy_char = get_character(request.enemy_id)
+        
+        if not player_char or not enemy_char:
+            raise HTTPException(status_code=404, detail="角色不存在")
+        
+        player_state = _rebuild_combatant_state(request.player_state)
+        enemy_state = _rebuild_combatant_state(request.enemy_state)
+        
+        # 执行判定
+        player_state, enemy_state, logs = combat_engine.execute_judgment(
+            player_state, enemy_state, player_char, enemy_char
+        )
+        
+        # 检查战斗结束
+        battle_end = False
+        winner = None
+        if player_state.xue <= 0:
+            battle_end = True
+            winner = enemy_state.name
+        elif enemy_state.xue <= 0:
+            battle_end = True
+            winner = player_state.name
+        
+        # 准备下一回合
+        next_first_actor = "player"
+        if not battle_end:
+            # 计算下回合先手
+            next_first_actor = combat_engine.determine_first_actor(
+                player_state, enemy_state, player_char, enemy_char
+            )
+            # 重置回合
+            player_state = combat_engine.reset_round(player_state)
+            enemy_state = combat_engine.reset_round(enemy_state)
+        
+        player_skills = combat_engine.get_available_skills(player_state, player_char)
+        enemy_skills = combat_engine.get_available_skills(enemy_state, enemy_char)
+        
+        return {
+            "success": True,
+            "player": player_state.to_dict(),
+            "enemy": enemy_state.to_dict(),
+            "player_skills": player_skills,
+            "enemy_skills": enemy_skills,
+            "logs": [log.to_dict() for log in logs],
+            "battle_end": battle_end,
+            "winner": winner,
+            "next_first_actor": next_first_actor
+        }
+    
+    except Exception as e:
+        logger.error(f"判定失败: {e}")
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+def _rebuild_combatant_state(data: Dict) -> CombatantState:
+    """从字典重建战斗状态"""
+    from .engine import SelectedMove
+    
+    state = CombatantState(**{
+        k: v for k, v in data.items()
+        if k in CombatantState.__dataclass_fields__
+    })
+    state.selected_moves = []
+    state.buffs = data.get('buffs', [])
+    state.debuffs = data.get('debuffs', [])
+    
+    for move_data in data.get('selected_moves', []):
+        skill = get_skill(move_data['skill_id'])
+        state.selected_moves.append(SelectedMove(
+            skill_id=move_data['skill_id'],
+            skill_name=move_data['skill_name'],
+            skill_type=move_data['skill_type'],
+            cost_bian=move_data['cost_bian'],
+            cost_qi=move_data['cost_qi'],
+            effects=[e.to_dict() if hasattr(e, 'to_dict') else e.__dict__
+                     for e in (skill.effects or [])] if skill else [],
+            remaining_bian_bonus=move_data.get('remaining_bian_bonus', 0),
+            is_final=move_data.get('is_final', False)
+        ))
+    
+    return state
+
+
+# ============================================================
+# 剧情接口
+# ============================================================
+@app.get("/api/story/parse/{story_id}")
+async def parse_story(story_id: str):
+    """解析剧情文件"""
+    story_content = GAME_DATA.stories.get(story_id)
+    if not story_content:
+        raise HTTPException(status_code=404, detail=f"剧情不存在: {story_id}")
+    
+    parsed = _parse_story_markdown(story_content)
+    return {
+        "success": True,
+        "story_id": story_id,
+        "scenes": parsed
+    }
+
+
+def _parse_story_markdown(content: str) -> List[Dict]:
+    """解析剧情Markdown"""
+    scenes = []
+    current_scene = None
+    current_dialogue = []
+    
+    lines = content.split('\n')
+    i = 0
+    
+    while i < len(lines):
+        line = lines[i].strip()
+        
+        if line.startswith('## 场景:') or line.startswith('## 对话:') or line.startswith('## 事件:'):
+            if current_scene:
+                current_scene['dialogues'] = current_dialogue
+                scenes.append(current_scene)
+            
+            scene_type = line.split(':')[0].replace('## ', '')
+            scene_id = line.split(':')[1].strip() if ':' in line else ''
+            current_scene = {
+                "type": scene_type,
+                "id": scene_id,
+                "content": [],
+                "dialogues": [],
+                "choices": []
+            }
+            current_dialogue = []
+        
+        elif line.startswith('**描述**:') or line.startswith('**地点**:'):
+            key = line.split('**')[1].replace(':', '')
+            value = line.split(':')[-1].strip()
+            if current_scene:
+                current_scene[key.lower()] = value
+        
+        elif line.startswith('**') and '**:' in line or line.startswith('**') and '** (' in line:
+            match = re.match(r'\*\*(.+?)\*\*\s*(?:\((.+?)\))?:', line)
+            if match and current_scene:
+                speaker = match.group(1)
+                emotion = match.group(2) if match.group(2) else None
+                i += 1
+                if i < len(lines):
+                    dialogue_line = lines[i].strip()
+                    if dialogue_line.startswith('>'):
+                        dialogue_line = dialogue_line[1:].strip()
+                    current_dialogue.append({
+                        "speaker": speaker,
+                        "emotion": emotion,
+                        "text": dialogue_line
+                    })
+        
+        elif line.startswith('>') and current_scene:
+            text = line[1:].strip()
+            if current_dialogue and current_dialogue[-1].get('speaker') in ['旁白', None]:
+                current_dialogue[-1]['text'] += ' ' + text
+            else:
+                current_dialogue.append({
+                    "speaker": "旁白",
+                    "text": text
+                })
+        
+        elif line.startswith('### 选项') and current_scene:
+            i += 1
+            while i < len(lines) and lines[i].strip().startswith('-'):
+                option_line = lines[i].strip()[1:].strip()
+                if '**文本**:' in option_line:
+                    option_text = option_line.split('**文本**:')[1].strip().strip('"')
+                    choice = {"text": option_text}
+                    
+                    i += 1
+                    while i < len(lines) and lines[i].strip().startswith('-'):
+                        prop_line = lines[i].strip()[1:].strip()
+                        if '**结果**:' in prop_line:
+                            choice['result'] = prop_line.split('**结果**:')[1].strip()
+                        elif '**标签要求**:' in prop_line:
+                            choice['requires_tag'] = prop_line.split('**标签要求**:')[1].strip()
+                        elif '**属性检定**:' in prop_line:
+                            choice['check'] = prop_line.split('**属性检定**:')[1].strip()
+                        i += 1
+                    
+                    current_scene['choices'].append(choice)
+                    continue
+                i += 1
+            continue
+        
+        i += 1
+    
+    if current_scene:
+        current_scene['dialogues'] = current_dialogue
+        scenes.append(current_scene)
+    
+    return scenes
+
+
+# ============================================================
+# 系统接口
+# ============================================================
 @app.get("/api/status")
 async def get_status():
-    """获取系统状态"""
     return {
         "success": True,
         "status": "running",
@@ -371,67 +865,45 @@ async def get_status():
             "skills": len(GAME_DATA.skills),
             "stories": len(GAME_DATA.stories),
             "load_errors": len(GAME_DATA.load_errors)
-        },
-        "errors": GAME_DATA.load_errors
+        }
     }
 
 
 @app.post("/api/reload")
 async def reload_data():
-    """手动触发数据重载"""
-    try:
-        load_all_data()
-        return {
-            "success": True,
-            "message": "数据重载完成",
-            "timestamp": datetime.now().isoformat()
-        }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    load_all_data()
+    return {
+        "success": True,
+        "message": "数据重载完成",
+        "timestamp": datetime.now().isoformat()
+    }
 
 
-# ---------- WebSocket ----------
-
+# ============================================================
+# WebSocket
+# ============================================================
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
-    """
-    WebSocket 端点
-    用于实时推送文件变更通知
-    """
     await manager.connect(websocket)
-    
-    # 发送初始状态
     await websocket.send_json({
         "type": "connected",
-        "message": "WebSocket 连接成功",
-        "timestamp": datetime.now().isoformat()
+        "message": "WebSocket 连接成功"
     })
     
     try:
         while True:
-            # 接收客户端消息
             data = await websocket.receive_json()
-            
             if data.get("type") == "ping":
-                await websocket.send_json({
-                    "type": "pong",
-                    "timestamp": datetime.now().isoformat()
-                })
-            elif data.get("type") == "get_data":
-                await websocket.send_json({
-                    "type": "data",
-                    "data": GAME_DATA.to_dict()
-                })
-                
+                await websocket.send_json({"type": "pong"})
     except WebSocketDisconnect:
         manager.disconnect(websocket)
 
 
-# ---------- 首页重定向 ----------
-
+# ============================================================
+# 首页和favicon
+# ============================================================
 @app.get("/", response_class=HTMLResponse)
 async def root():
-    """根路径重定向到 Dashboard"""
     return """
     <!DOCTYPE html>
     <html>
@@ -440,8 +912,7 @@ async def root():
         <title>剑之心 - 跳转中...</title>
     </head>
     <body>
-        <p>正在跳转到 Dashboard...</p>
-        <p>如果没有自动跳转，请点击 <a href="/dashboard/index.html">这里</a></p>
+        <p>正在跳转...</p>
     </body>
     </html>
     """
@@ -449,31 +920,10 @@ async def root():
 
 @app.get("/favicon.ico")
 async def favicon():
-    """返回空的 favicon 避免 404"""
-    # 返回一个简单的 SVG 图标
-    svg_icon = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-        <text y=".9em" font-size="90">⚔️</text>
-    </svg>'''
-    from fastapi.responses import Response
-    return Response(content=svg_icon, media_type="image/svg+xml")
+    svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y=".9em" font-size="90">⚔️</text></svg>'
+    return Response(content=svg, media_type="image/svg+xml")
 
 
-# ============================================================
-# 主函数
-# ============================================================
 if __name__ == "__main__":
     import uvicorn
-    
-    print("=" * 60)
-    print(f"{APP_TITLE} v{APP_VERSION}")
-    print("=" * 60)
-    print(f"启动服务: http://{HOST}:{PORT}")
-    print(f"API 文档: http://localhost:{PORT}/docs")
-    print("=" * 60)
-    
-    uvicorn.run(
-        "app.main:app",
-        host=HOST,
-        port=PORT,
-        reload=DEBUG
-    )
+    uvicorn.run("app.main:app", host=HOST, port=PORT, reload=DEBUG)

@@ -9,372 +9,448 @@
     <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;700&display=swap" rel="stylesheet">
     <style>
         body { font-family: 'Noto Serif SC', serif; }
-        .scrollbar-hide::-webkit-scrollbar { display: none; }
-        .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
-        .type-advance { @apply bg-red-900/30 border-red-500; }
-        .type-retreat { @apply bg-blue-900/30 border-blue-500; }
-        .type-neutral { @apply bg-gray-700/30 border-gray-500; }
+        .scrollbar-thin::-webkit-scrollbar { width: 6px; }
+        .scrollbar-thin::-webkit-scrollbar-thumb { background: #4b5563; border-radius: 3px; }
+        .scrollbar-thin::-webkit-scrollbar-track { background: #1f2937; }
         @keyframes pulse-glow {
             0%, 100% { box-shadow: 0 0 5px rgba(251, 191, 36, 0.5); }
-            50% { box-shadow: 0 0 20px rgba(251, 191, 36, 0.8); }
+            50% { box-shadow: 0 0 15px rgba(251, 191, 36, 0.8); }
         }
-        .hot-reload-indicator { animation: pulse-glow 1s ease-in-out infinite; }
+        .hot-reload { animation: pulse-glow 1s ease-in-out infinite; }
+        .editor-area {
+            font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
+            tab-size: 2;
+            line-height: 1.5;
+            resize: none;
+        }
+        .btn-save { transition: all 0.2s; }
+        .btn-save:hover { transform: scale(1.05); }
+        .unsaved { border-color: #f59e0b !important; box-shadow: 0 0 10px rgba(245, 158, 11, 0.3); }
+        
+        /* 全屏编辑模式 */
+        .fullscreen-editor {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            z-index: 100;
+            background: #111827;
+        }
     </style>
 </head>
 <body class="bg-gray-900 text-gray-100 min-h-screen">
     <div id="app" class="flex flex-col h-screen">
         <!-- 顶部导航 -->
-        <header class="bg-gray-800 border-b border-amber-600/50 px-6 py-4 flex items-center justify-between">
+        <header class="bg-gray-800 border-b border-amber-600/50 px-6 py-3 flex items-center justify-between flex-shrink-0">
             <div class="flex items-center gap-4">
                 <h1 class="text-2xl font-bold text-amber-400">⚔️ 剑之心</h1>
-                <span class="text-sm text-gray-400">SwordHeart RPG Engine</span>
+                <span class="text-sm text-gray-400">v2.1 数据仪表盘</span>
+                <span v-if="editMode" class="px-2 py-1 bg-amber-600 rounded text-xs">编辑模式</span>
             </div>
             <div class="flex items-center gap-4">
                 <div v-if="wsConnected" class="flex items-center gap-2 text-green-400 text-sm">
-                    <span class="w-2 h-2 bg-green-400 rounded-full" :class="{'hot-reload-indicator': recentReload}"></span>
+                    <span class="w-2 h-2 bg-green-400 rounded-full" :class="{'hot-reload': recentReload}"></span>
                     实时同步
                 </div>
-                <div v-else class="flex items-center gap-2 text-red-400 text-sm">
-                    <span class="w-2 h-2 bg-red-400 rounded-full"></span>
-                    连接断开
-                </div>
+                <button @click="toggleEditMode" 
+                    :class="editMode ? 'bg-amber-600' : 'bg-gray-700'"
+                    class="px-4 py-2 hover:bg-amber-500 rounded text-sm font-bold">
+                    {{ editMode ? '📝 编辑中' : '👁️ 查看' }}
+                </button>
+                <a href="/dashboard/story.html" class="px-4 py-2 bg-purple-600 hover:bg-purple-500 rounded text-sm font-bold">
+                    📜 剧情
+                </a>
                 <a href="/dashboard/gameplay.html" class="px-4 py-2 bg-amber-600 hover:bg-amber-500 rounded text-sm font-bold">
-                    🎮 试玩
+                    🎮 战斗
                 </a>
                 <button @click="reloadData" class="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded text-sm">
-                    🔄 重载数据
+                    🔄 重载
                 </button>
             </div>
         </header>
 
-        <!-- 主内容区 -->
+        <!-- 主内容 -->
         <div class="flex flex-1 overflow-hidden">
             <!-- 左侧：资源列表 -->
-            <aside class="w-64 bg-gray-800 border-r border-gray-700 flex flex-col">
-                <div class="p-4 border-b border-gray-700">
+            <aside class="w-56 bg-gray-800 border-r border-gray-700 flex flex-col flex-shrink-0">
+                <div class="p-3 border-b border-gray-700">
                     <input v-model="searchQuery" type="text" placeholder="搜索..."
                         class="w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded text-sm focus:border-amber-500 focus:outline-none">
                 </div>
-                <nav class="flex-1 overflow-y-auto scrollbar-hide p-2">
+                <nav class="flex-1 overflow-y-auto scrollbar-thin p-2">
                     <!-- 角色 -->
-                    <div class="mb-4">
+                    <div class="mb-3">
                         <div @click="toggleSection('characters')" 
-                            class="flex items-center gap-2 px-3 py-2 text-amber-400 cursor-pointer hover:bg-gray-700 rounded">
-                            <span>{{ expandedSections.characters ? '▼' : '▶' }}</span>
-                            <span>👤 角色 ({{ Object.keys(characters).length }})</span>
+                            class="flex items-center justify-between px-3 py-2 text-amber-400 cursor-pointer hover:bg-gray-700 rounded">
+                            <div class="flex items-center gap-2">
+                                <span>{{ expanded.characters ? '▼' : '▶' }}</span>
+                                <span>👤 角色 ({{ Object.keys(characters).length }})</span>
+                            </div>
+                            <button v-if="editMode" @click.stop="createNew('character')" 
+                                class="text-xs px-2 py-1 bg-green-600 hover:bg-green-500 rounded">+</button>
                         </div>
-                        <div v-show="expandedSections.characters" class="ml-4">
+                        <div v-show="expanded.characters" class="ml-4">
                             <div v-for="(char, id) in filteredCharacters" :key="id"
                                 @click="selectItem('character', id, char)"
-                                :class="{'bg-amber-600/20 border-l-2 border-amber-500': selectedItem?.id === id}"
-                                class="px-3 py-2 text-sm cursor-pointer hover:bg-gray-700 rounded-r">
-                                {{ char.name || id }}
+                                :class="{'bg-amber-600/20 border-l-2 border-amber-500': selected?.id === id}"
+                                class="px-3 py-1.5 text-sm cursor-pointer hover:bg-gray-700 rounded-r truncate flex items-center justify-between group">
+                                <span>{{ char.name }}</span>
+                                <button v-if="editMode" @click.stop="deleteItem('character', id)"
+                                    class="hidden group-hover:block text-xs text-red-400 hover:text-red-300">✕</button>
                             </div>
                         </div>
                     </div>
 
                     <!-- 招式 -->
-                    <div class="mb-4">
+                    <div class="mb-3">
                         <div @click="toggleSection('skills')" 
-                            class="flex items-center gap-2 px-3 py-2 text-amber-400 cursor-pointer hover:bg-gray-700 rounded">
-                            <span>{{ expandedSections.skills ? '▼' : '▶' }}</span>
-                            <span>⚔️ 招式 ({{ Object.keys(skills).length }})</span>
+                            class="flex items-center justify-between px-3 py-2 text-amber-400 cursor-pointer hover:bg-gray-700 rounded">
+                            <div class="flex items-center gap-2">
+                                <span>{{ expanded.skills ? '▼' : '▶' }}</span>
+                                <span>⚔️ 招式 ({{ Object.keys(skills).length }})</span>
+                            </div>
+                            <button v-if="editMode" @click.stop="createNew('skill')" 
+                                class="text-xs px-2 py-1 bg-green-600 hover:bg-green-500 rounded">+</button>
                         </div>
-                        <div v-show="expandedSections.skills" class="ml-4">
+                        <div v-show="expanded.skills" class="ml-4">
                             <div v-for="(skill, id) in filteredSkills" :key="id"
                                 @click="selectItem('skill', id, skill)"
-                                :class="{'bg-amber-600/20 border-l-2 border-amber-500': selectedItem?.id === id}"
-                                class="px-3 py-2 text-sm cursor-pointer hover:bg-gray-700 rounded-r flex items-center gap-2">
-                                <span :class="getSkillTypeColor(skill.type)">●</span>
-                                {{ skill.name || id }}
+                                :class="{'bg-amber-600/20 border-l-2 border-amber-500': selected?.id === id}"
+                                class="px-3 py-1.5 text-sm cursor-pointer hover:bg-gray-700 rounded-r flex items-center justify-between group">
+                                <div class="flex items-center gap-2 truncate">
+                                    <span :class="typeColor(skill.type)">●</span>
+                                    <span class="truncate">{{ skill.name }}</span>
+                                </div>
+                                <button v-if="editMode" @click.stop="deleteItem('skill', id)"
+                                    class="hidden group-hover:block text-xs text-red-400 hover:text-red-300">✕</button>
                             </div>
                         </div>
                     </div>
 
                     <!-- 公式 -->
-                    <div class="mb-4">
+                    <div class="mb-3">
                         <div @click="toggleSection('formulas')" 
                             class="flex items-center gap-2 px-3 py-2 text-amber-400 cursor-pointer hover:bg-gray-700 rounded">
-                            <span>{{ expandedSections.formulas ? '▼' : '▶' }}</span>
+                            <span>{{ expanded.formulas ? '▼' : '▶' }}</span>
                             <span>📐 公式配置</span>
                         </div>
-                        <div v-show="expandedSections.formulas" class="ml-4">
-                            <div v-for="(value, key) in formulas" :key="key"
-                                @click="selectItem('formula', key, {name: key, formula: value})"
-                                :class="{'bg-amber-600/20 border-l-2 border-amber-500': selectedItem?.id === key}"
-                                class="px-3 py-2 text-sm cursor-pointer hover:bg-gray-700 rounded-r truncate">
-                                {{ key }}
+                        <div v-show="expanded.formulas" class="ml-4">
+                            <div @click="selectItem('formula', 'formulas', formulas)"
+                                :class="{'bg-amber-600/20 border-l-2 border-amber-500': selected?.id === 'formulas'}"
+                                class="px-3 py-1.5 text-sm cursor-pointer hover:bg-gray-700 rounded-r">
+                                formulas.yaml
                             </div>
                         </div>
                     </div>
 
                     <!-- 剧情 -->
-                    <div class="mb-4">
+                    <div class="mb-3">
                         <div @click="toggleSection('stories')" 
-                            class="flex items-center gap-2 px-3 py-2 text-amber-400 cursor-pointer hover:bg-gray-700 rounded">
-                            <span>{{ expandedSections.stories ? '▼' : '▶' }}</span>
-                            <span>📜 剧情 ({{ Object.keys(stories).length }})</span>
+                            class="flex items-center justify-between px-3 py-2 text-amber-400 cursor-pointer hover:bg-gray-700 rounded">
+                            <div class="flex items-center gap-2">
+                                <span>{{ expanded.stories ? '▼' : '▶' }}</span>
+                                <span>📜 剧情 ({{ Object.keys(stories).length }})</span>
+                            </div>
+                            <button v-if="editMode" @click.stop="createNew('story')" 
+                                class="text-xs px-2 py-1 bg-green-600 hover:bg-green-500 rounded">+</button>
                         </div>
-                        <div v-show="expandedSections.stories" class="ml-4">
+                        <div v-show="expanded.stories" class="ml-4">
                             <div v-for="(content, id) in stories" :key="id"
-                                @click="selectItem('story', id, {name: id, content: content})"
-                                :class="{'bg-amber-600/20 border-l-2 border-amber-500': selectedItem?.id === id}"
-                                class="px-3 py-2 text-sm cursor-pointer hover:bg-gray-700 rounded-r">
-                                {{ id }}
+                                @click="selectItem('story', id, {name: id, content})"
+                                :class="{'bg-amber-600/20 border-l-2 border-amber-500': selected?.id === id}"
+                                class="px-3 py-1.5 text-sm cursor-pointer hover:bg-gray-700 rounded-r flex items-center justify-between group">
+                                <span>{{ id }}</span>
+                                <button v-if="editMode" @click.stop="deleteItem('story', id)"
+                                    class="hidden group-hover:block text-xs text-red-400 hover:text-red-300">✕</button>
                             </div>
                         </div>
                     </div>
                 </nav>
             </aside>
 
-            <!-- 中间：内容查看器 -->
-            <main class="flex-1 flex flex-col overflow-hidden">
-                <div v-if="selectedItem" class="flex-1 overflow-y-auto p-6">
-                    <!-- 角色详情 -->
-                    <div v-if="selectedItem.type === 'character'" class="space-y-6">
-                        <div class="flex items-center gap-4">
-                            <h2 class="text-2xl font-bold text-amber-400">{{ selectedItem.data.name }}</h2>
-                            <span class="px-2 py-1 bg-gray-700 rounded text-sm">{{ selectedItem.data.title }}</span>
-                        </div>
-                        <p class="text-gray-400">{{ selectedItem.data.description }}</p>
-                        
-                        <div class="grid grid-cols-3 gap-4">
-                            <div v-for="(value, attr) in selectedItem.data.attributes" :key="attr"
-                                class="bg-gray-800 p-4 rounded border border-gray-700">
-                                <div class="text-sm text-gray-400 mb-1">{{ getAttrName(attr) }}</div>
-                                <div class="text-2xl font-bold text-amber-400">{{ value }}</div>
+            <!-- 中间：详情/编辑区 - 全宽度 -->
+            <main class="flex-1 overflow-hidden flex flex-col">
+                <div v-if="selected" class="flex-1 flex flex-col overflow-hidden">
+                    <!-- 编辑模式 - 最大化编辑器 -->
+                    <div v-if="editMode" class="flex-1 flex flex-col p-4 overflow-hidden">
+                        <div class="flex items-center justify-between mb-3 flex-shrink-0">
+                            <div class="flex items-center gap-4">
+                                <h2 class="text-xl font-bold text-amber-400">
+                                    编辑: {{ fileInfo?.filename || selected.id }}
+                                </h2>
+                                <span v-if="fileInfo?.is_list" class="text-xs px-2 py-1 bg-blue-600 rounded">
+                                    列表文件 (索引 {{ fileInfo?.skill_index }})
+                                </span>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <span v-if="hasUnsavedChanges" class="text-amber-400 text-sm animate-pulse">● 未保存</span>
+                                <button @click="toggleFullscreen" class="px-3 py-2 bg-gray-700 hover:bg-gray-600 rounded text-sm">
+                                    {{ fullscreenEdit ? '↙️ 退出全屏' : '↗️ 全屏编辑' }}
+                                </button>
+                                <button @click="saveFile" :disabled="saving"
+                                    class="btn-save px-4 py-2 bg-green-600 hover:bg-green-500 rounded font-bold disabled:opacity-50">
+                                    {{ saving ? '保存中...' : '💾 保存' }}
+                                </button>
+                                <button @click="revertChanges" class="px-4 py-2 bg-gray-600 hover:bg-gray-500 rounded">
+                                    ↩️ 撤销
+                                </button>
                             </div>
                         </div>
-
-                        <div v-if="selectedItem.data.mastery">
-                            <h3 class="text-lg font-bold text-amber-400 mb-3">招式熟练度</h3>
-                            <div class="grid grid-cols-2 gap-2">
-                                <div v-for="(level, skillId) in selectedItem.data.mastery" :key="skillId"
-                                    class="bg-gray-800 px-4 py-2 rounded flex justify-between">
-                                    <span>{{ skills[skillId]?.name || skillId }}</span>
-                                    <span class="text-amber-400">Lv.{{ level }}</span>
+                        
+                        <!-- 编辑器主体 - 占满剩余空间 -->
+                        <div class="flex-1 flex flex-col overflow-hidden rounded-lg border border-gray-600"
+                             :class="{'unsaved': hasUnsavedChanges, 'fullscreen-editor': fullscreenEdit}">
+                            <div v-if="fullscreenEdit" class="flex items-center justify-between px-4 py-2 bg-gray-800 border-b border-gray-700">
+                                <span class="text-amber-400 font-bold">{{ fileInfo?.filename || selected.id }}</span>
+                                <div class="flex items-center gap-2">
+                                    <span v-if="hasUnsavedChanges" class="text-amber-400 text-sm">● 未保存</span>
+                                    <button @click="saveFile" :disabled="saving"
+                                        class="px-4 py-2 bg-green-600 hover:bg-green-500 rounded font-bold text-sm">
+                                        {{ saving ? '保存中...' : '💾 保存' }}
+                                    </button>
+                                    <button @click="toggleFullscreen" class="px-3 py-2 bg-gray-700 hover:bg-gray-600 rounded text-sm">
+                                        ✕ 关闭
+                                    </button>
                                 </div>
                             </div>
+                            <textarea v-model="editorContent" 
+                                class="editor-area flex-1 w-full p-4 bg-gray-900 text-gray-100 focus:outline-none"
+                                :class="fullscreenEdit ? 'text-base' : 'text-sm'"
+                                spellcheck="false"
+                                @input="markUnsaved"
+                                @keydown.ctrl.s.prevent="saveFile"
+                                @keydown.meta.s.prevent="saveFile"></textarea>
+                        </div>
+                        
+                        <div v-if="saveError" class="mt-2 p-3 bg-red-900/50 border border-red-500 rounded text-red-300 text-sm flex-shrink-0">
+                            ❌ {{ saveError }}
+                        </div>
+                        <div v-if="saveSuccess" class="mt-2 p-3 bg-green-900/50 border border-green-500 rounded text-green-300 text-sm flex-shrink-0">
+                            ✅ {{ saveSuccess }}
                         </div>
                     </div>
 
-                    <!-- 招式详情 -->
-                    <div v-else-if="selectedItem.type === 'skill'" class="space-y-6">
-                        <div class="flex items-center gap-4">
-                            <h2 class="text-2xl font-bold text-amber-400">{{ selectedItem.data.name }}</h2>
-                            <span :class="['px-2 py-1 rounded text-sm', getSkillTypeBg(selectedItem.data.type)]">
-                                {{ getSkillTypeName(selectedItem.data.type) }}
-                            </span>
-                            <span class="px-2 py-1 bg-gray-700 rounded text-sm">{{ selectedItem.data.category }}</span>
-                        </div>
-                        <p class="text-gray-400">{{ selectedItem.data.description }}</p>
-                        
-                        <div class="bg-gray-800 p-4 rounded border border-gray-700">
-                            <div class="text-sm text-gray-400 mb-2">消耗公式</div>
-                            <code class="text-green-400">{{ selectedItem.data.cost_formula }}</code>
-                        </div>
-
-                        <div v-if="selectedItem.data.effects">
-                            <h3 class="text-lg font-bold text-amber-400 mb-3">效果列表</h3>
-                            <div class="space-y-2">
-                                <div v-for="(effect, idx) in selectedItem.data.effects" :key="idx"
-                                    class="bg-gray-800 p-4 rounded border border-gray-700">
-                                    <div class="flex items-center gap-2 mb-2">
-                                        <span :class="getEffectColor(effect.type)">{{ getEffectIcon(effect.type) }}</span>
-                                        <span class="font-bold">{{ effect.name || effect.type }}</span>
+                    <!-- 查看模式 -->
+                    <div v-else class="flex-1 overflow-y-auto scrollbar-thin p-6">
+                        <div class="max-w-4xl">
+                            <!-- 角色详情 -->
+                            <template v-if="selected.type === 'character'">
+                                <div class="flex items-center gap-4 mb-4">
+                                    <h2 class="text-2xl font-bold text-amber-400">{{ selected.data.name }}</h2>
+                                    <span class="px-2 py-1 bg-gray-700 rounded text-sm">{{ selected.data.title }}</span>
+                                </div>
+                                <p class="text-gray-400 mb-6">{{ selected.data.description }}</p>
+                                
+                                <h3 class="text-lg font-bold text-amber-400 mb-3">基础属性</h3>
+                                <div class="grid grid-cols-3 gap-3 mb-6">
+                                    <div v-for="(val, attr) in selected.data.attributes" :key="attr"
+                                        class="bg-gray-800 p-3 rounded border border-gray-700">
+                                        <div class="text-xs text-gray-400">{{ attrName(attr) }}</div>
+                                        <div class="text-xl font-bold text-amber-400">{{ val }}</div>
                                     </div>
-                                    <code v-if="effect.formula" class="text-green-400 text-sm">{{ effect.formula }}</code>
-                                    <div v-if="effect.value" class="text-gray-400 text-sm">数值: {{ effect.value }}</div>
-                                    <div v-if="effect.duration" class="text-gray-400 text-sm">持续: {{ effect.duration }} 回合</div>
                                 </div>
-                            </div>
-                        </div>
-                    </div>
+                                
+                                <h3 class="text-lg font-bold text-amber-400 mb-3">战斗资源</h3>
+                                <div class="grid grid-cols-3 gap-3 mb-6">
+                                    <div class="bg-gray-800 p-3 rounded border border-red-500/30">
+                                        <div class="text-xs text-gray-400">血</div>
+                                        <div class="text-xl font-bold text-red-400">{{ selected.data.resources?.xue_max || '-' }}</div>
+                                    </div>
+                                    <div class="bg-gray-800 p-3 rounded border border-purple-500/30">
+                                        <div class="text-xs text-gray-400">气</div>
+                                        <div class="text-xl font-bold text-purple-400">{{ selected.data.resources?.qi_max || '-' }}</div>
+                                    </div>
+                                    <div class="bg-gray-800 p-3 rounded border border-cyan-500/30">
+                                        <div class="text-xs text-gray-400">变</div>
+                                        <div class="text-xl font-bold text-cyan-400">{{ selected.data.resources?.bian_max || '-' }}</div>
+                                    </div>
+                                </div>
+                                
+                                <div v-if="selected.data.knowledge_tags?.length" class="mb-6">
+                                    <h3 class="text-lg font-bold text-amber-400 mb-3">知识标签</h3>
+                                    <div class="flex flex-wrap gap-2">
+                                        <span v-for="tag in selected.data.knowledge_tags" :key="tag"
+                                            class="px-2 py-1 bg-blue-900/30 border border-blue-500/50 rounded text-sm text-blue-300">
+                                            {{ tag }}
+                                        </span>
+                                    </div>
+                                </div>
+                                
+                                <div v-if="selected.data.mastery">
+                                    <h3 class="text-lg font-bold text-amber-400 mb-3">招式熟练度</h3>
+                                    <div class="grid grid-cols-2 gap-2">
+                                        <div v-for="(lv, sid) in selected.data.mastery" :key="sid"
+                                            class="bg-gray-800 px-3 py-2 rounded flex justify-between">
+                                            <span>{{ skills[sid]?.name || sid }}</span>
+                                            <span class="text-amber-400">Lv.{{ lv }}</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </template>
 
-                    <!-- 公式详情 -->
-                    <div v-else-if="selectedItem.type === 'formula'" class="space-y-6">
-                        <h2 class="text-2xl font-bold text-amber-400">{{ selectedItem.id }}</h2>
-                        <div class="bg-gray-800 p-4 rounded border border-gray-700">
-                            <code class="text-green-400 whitespace-pre-wrap">{{ selectedItem.data.formula }}</code>
-                        </div>
-                    </div>
+                            <!-- 招式详情 -->
+                            <template v-else-if="selected.type === 'skill'">
+                                <div class="flex items-center gap-4 mb-4">
+                                    <h2 class="text-2xl font-bold text-amber-400">{{ selected.data.name }}</h2>
+                                    <span :class="typeBadge(selected.data.type)" class="px-2 py-1 rounded text-sm">
+                                        {{ typeName(selected.data.type) }}
+                                    </span>
+                                    <span class="px-2 py-1 bg-gray-700 rounded text-sm">{{ selected.data.category }}</span>
+                                </div>
+                                <p class="text-gray-400 mb-6">{{ selected.data.description }}</p>
+                                
+                                <div class="grid grid-cols-2 gap-4 mb-6">
+                                    <div class="bg-gray-800 p-4 rounded border border-cyan-500/30">
+                                        <div class="text-sm text-gray-400 mb-1">变值消耗</div>
+                                        <code class="text-cyan-400 text-sm">{{ selected.data.cost_bian }}</code>
+                                    </div>
+                                    <div class="bg-gray-800 p-4 rounded border border-purple-500/30">
+                                        <div class="text-sm text-gray-400 mb-1">气消耗</div>
+                                        <code class="text-purple-400 text-sm">{{ selected.data.cost_qi || '0' }}</code>
+                                    </div>
+                                </div>
+                                
+                                <div class="bg-gray-800 p-4 rounded border border-gray-700 mb-6">
+                                    <h3 class="text-sm font-bold text-amber-400 mb-2">读招属性</h3>
+                                    <div class="grid grid-cols-2 gap-4 text-sm">
+                                        <div>隐蔽性: <span class="text-amber-400">{{ selected.data.stealth || 0 }}</span></div>
+                                        <div>知识标签: <span class="text-blue-400">{{ selected.data.knowledge_tag || '无' }}</span></div>
+                                    </div>
+                                </div>
+                                
+                                <div v-if="selected.data.effects?.length">
+                                    <h3 class="text-lg font-bold text-amber-400 mb-3">效果列表</h3>
+                                    <div class="space-y-2">
+                                        <div v-for="(eff, i) in selected.data.effects" :key="i"
+                                            class="bg-gray-800 p-3 rounded border border-gray-700">
+                                            <div class="flex items-center gap-2 mb-1">
+                                                <span :class="effectColor(eff.type)">{{ effectIcon(eff.type) }}</span>
+                                                <span class="font-bold">{{ eff.name || eff.type }}</span>
+                                                <span class="text-xs px-1.5 py-0.5 bg-gray-700 rounded">{{ eff.timing || 'instant' }}</span>
+                                            </div>
+                                            <div v-if="eff.formula" class="text-green-400 text-sm">
+                                                <code>{{ eff.formula }}</code>
+                                            </div>
+                                            <div v-if="eff.value !== undefined" class="text-gray-400 text-sm">数值: {{ eff.value }}</div>
+                                            <div v-if="eff.duration" class="text-gray-400 text-sm">持续: {{ eff.duration }} 回合</div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </template>
 
-                    <!-- 剧情详情 -->
-                    <div v-else-if="selectedItem.type === 'story'" class="space-y-6">
-                        <h2 class="text-2xl font-bold text-amber-400">{{ selectedItem.id }}</h2>
-                        <div class="bg-gray-800 p-4 rounded border border-gray-700 prose prose-invert max-w-none">
-                            <pre class="whitespace-pre-wrap text-sm">{{ selectedItem.data.content }}</pre>
+                            <!-- 公式详情 -->
+                            <template v-else-if="selected.type === 'formula'">
+                                <h2 class="text-2xl font-bold text-amber-400 mb-4">公式配置</h2>
+                                <div class="space-y-4">
+                                    <div v-for="(val, key) in formulas" :key="key" class="bg-gray-800 p-4 rounded border border-gray-700">
+                                        <div class="text-amber-400 font-bold mb-2">{{ key }}</div>
+                                        <code class="text-green-400 whitespace-pre-wrap text-sm">{{ val }}</code>
+                                    </div>
+                                </div>
+                            </template>
+
+                            <!-- 剧情详情 -->
+                            <template v-else-if="selected.type === 'story'">
+                                <h2 class="text-2xl font-bold text-amber-400 mb-4">{{ selected.id }}</h2>
+                                <div class="bg-gray-800 p-4 rounded border border-gray-700">
+                                    <pre class="whitespace-pre-wrap text-sm text-gray-300">{{ selected.data.content }}</pre>
+                                </div>
+                            </template>
                         </div>
                     </div>
                 </div>
+                
                 <div v-else class="flex-1 flex items-center justify-center text-gray-500">
                     <div class="text-center">
                         <div class="text-6xl mb-4">⚔️</div>
                         <p>选择左侧资源查看详情</p>
+                        <p v-if="editMode" class="text-amber-400 mt-2">编辑模式已开启</p>
                     </div>
                 </div>
             </main>
-
-            <!-- 右侧：公式沙盒 -->
-            <aside class="w-80 bg-gray-800 border-l border-gray-700 flex flex-col">
-                <div class="p-4 border-b border-gray-700">
-                    <h3 class="text-lg font-bold text-amber-400">🧪 公式沙盒</h3>
-                </div>
-                <div class="flex-1 overflow-y-auto p-4 space-y-4">
-                    <!-- 攻击方选择 -->
-                    <div>
-                        <label class="block text-sm text-gray-400 mb-1">攻击方</label>
-                        <select v-model="sandbox.attackerId" 
-                            class="w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded text-sm focus:border-amber-500">
-                            <option v-for="(char, id) in characters" :key="id" :value="id">
-                                {{ char.name }}
-                            </option>
-                        </select>
-                    </div>
-
-                    <!-- 防御方选择 -->
-                    <div>
-                        <label class="block text-sm text-gray-400 mb-1">防御方</label>
-                        <select v-model="sandbox.defenderId" 
-                            class="w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded text-sm focus:border-amber-500">
-                            <option v-for="(char, id) in characters" :key="id" :value="id">
-                                {{ char.name }}
-                            </option>
-                        </select>
-                    </div>
-
-                    <!-- 招式选择 -->
-                    <div>
-                        <label class="block text-sm text-gray-400 mb-1">招式</label>
-                        <select v-model="sandbox.skillId" 
-                            class="w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded text-sm focus:border-amber-500">
-                            <option v-for="(skill, id) in skills" :key="id" :value="id">
-                                {{ skill.name }} ({{ getSkillTypeName(skill.type) }})
-                            </option>
-                        </select>
-                    </div>
-
-                    <button @click="previewCombat" 
-                        class="w-full py-2 bg-amber-600 hover:bg-amber-500 rounded font-bold">
-                        计算预览
-                    </button>
-
-                    <!-- 计算结果 -->
-                    <div v-if="sandboxResult" class="space-y-3">
-                        <div class="bg-gray-900 p-4 rounded border border-gray-700">
-                            <div class="text-sm text-gray-400 mb-2">攻击方</div>
-                            <div class="text-lg font-bold">{{ sandboxResult.attacker?.name }}</div>
-                            <div class="text-sm text-gray-400">战力: {{ sandboxResult.attacker?.combat_power }}</div>
-                            <div class="text-sm text-gray-400">观察误差: {{ sandboxResult.attacker?.observation_error }}</div>
-                        </div>
-
-                        <div class="bg-gray-900 p-4 rounded border border-gray-700">
-                            <div class="text-sm text-gray-400 mb-2">防御方</div>
-                            <div class="text-lg font-bold">{{ sandboxResult.defender?.name }}</div>
-                            <div class="text-sm text-gray-400">实际战力: {{ sandboxResult.defender?.combat_power }}</div>
-                            <div class="text-sm text-gray-400">观察到: {{ sandboxResult.defender?.observed_power }}</div>
-                        </div>
-
-                        <div class="bg-gray-900 p-4 rounded border border-gray-700">
-                            <div class="text-sm text-gray-400 mb-2">招式: {{ sandboxResult.skill?.name }}</div>
-                            <div class="grid grid-cols-2 gap-2 text-sm">
-                                <div>熟练度: <span class="text-amber-400">Lv.{{ sandboxResult.skill?.mastery }}</span></div>
-                                <div>消耗: <span class="text-blue-400">{{ sandboxResult.skill?.cost }}</span></div>
-                            </div>
-                        </div>
-
-                        <div class="bg-gray-900 p-4 rounded border-2"
-                            :class="sandboxResult.calculation?.momentum > 0 ? 'border-green-500' : 'border-red-500'">
-                            <div class="text-center">
-                                <div class="text-sm text-gray-400">势</div>
-                                <div class="text-3xl font-bold" 
-                                    :class="sandboxResult.calculation?.momentum > 0 ? 'text-green-400' : 'text-red-400'">
-                                    {{ sandboxResult.calculation?.momentum }}
-                                </div>
-                                <div class="text-sm">{{ sandboxResult.calculation?.momentum_description }}</div>
-                            </div>
-                        </div>
-
-                        <div class="bg-red-900/30 p-4 rounded border border-red-500">
-                            <div class="text-center">
-                                <div class="text-sm text-gray-400">预计伤害</div>
-                                <div class="text-3xl font-bold text-red-400">
-                                    {{ sandboxResult.calculation?.estimated_damage }}
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </aside>
         </div>
 
         <!-- 底部状态栏 -->
-        <footer class="bg-gray-800 border-t border-gray-700 px-6 py-2 flex items-center justify-between text-sm text-gray-400">
-            <div>
-                最后加载: {{ lastLoaded }}
-            </div>
-            <div class="flex items-center gap-4">
-                <span>角色: {{ Object.keys(characters).length }}</span>
-                <span>招式: {{ Object.keys(skills).length }}</span>
-                <span>剧情: {{ Object.keys(stories).length }}</span>
-            </div>
+        <footer class="bg-gray-800 border-t border-gray-700 px-6 py-2 flex items-center justify-between text-xs text-gray-400 flex-shrink-0">
+            <span>最后加载: {{ lastLoaded }}</span>
+            <span>角色: {{ Object.keys(characters).length }} | 招式: {{ Object.keys(skills).length }} | 剧情: {{ Object.keys(stories).length }}</span>
         </footer>
+
+        <!-- 新建对话框 -->
+        <div v-if="showCreateDialog" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+            <div class="bg-gray-800 rounded-lg p-6 w-96 border border-gray-600">
+                <h3 class="text-lg font-bold text-amber-400 mb-4">新建{{ createType === 'character' ? '角色' : createType === 'skill' ? '招式' : '剧情' }}</h3>
+                <div class="mb-4">
+                    <label class="block text-sm text-gray-400 mb-1">文件ID (英文)</label>
+                    <input v-model="newFileId" type="text" placeholder="例如: new_hero"
+                        class="w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded focus:border-amber-500 focus:outline-none">
+                </div>
+                <div class="flex justify-end gap-2">
+                    <button @click="showCreateDialog = false" class="px-4 py-2 bg-gray-600 hover:bg-gray-500 rounded">取消</button>
+                    <button @click="confirmCreate" class="px-4 py-2 bg-green-600 hover:bg-green-500 rounded">创建</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 删除确认对话框 -->
+        <div v-if="showDeleteDialog" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+            <div class="bg-gray-800 rounded-lg p-6 w-96 border border-red-600">
+                <h3 class="text-lg font-bold text-red-400 mb-4">确认删除</h3>
+                <p class="text-gray-300 mb-4">确定要删除 "{{ deleteTarget?.id }}" 吗？此操作不可撤销。</p>
+                <div class="flex justify-end gap-2">
+                    <button @click="showDeleteDialog = false" class="px-4 py-2 bg-gray-600 hover:bg-gray-500 rounded">取消</button>
+                    <button @click="confirmDelete" class="px-4 py-2 bg-red-600 hover:bg-red-500 rounded">删除</button>
+                </div>
+            </div>
+        </div>
     </div>
 
     <script>
-    const { createApp, ref, reactive, computed, onMounted, onUnmounted } = Vue;
+    const { createApp, ref, reactive, computed, watch, onMounted, onUnmounted } = Vue;
 
     createApp({
         setup() {
-            // 数据状态
             const characters = ref({});
             const skills = ref({});
             const formulas = ref({});
             const stories = ref({});
             const lastLoaded = ref('');
             
-            // UI 状态
             const searchQuery = ref('');
-            const selectedItem = ref(null);
-            const expandedSections = reactive({
-                characters: true,
-                skills: true,
-                formulas: false,
-                stories: false
-            });
+            const selected = ref(null);
+            const expanded = reactive({ characters: true, skills: true, formulas: false, stories: false });
             
-            // WebSocket
             const ws = ref(null);
             const wsConnected = ref(false);
             const recentReload = ref(false);
             
-            // 沙盒
-            const sandbox = reactive({
-                attackerId: '',
-                defenderId: '',
-                skillId: ''
-            });
-            const sandboxResult = ref(null);
+            // 编辑模式
+            const editMode = ref(false);
+            const editorContent = ref('');
+            const originalContent = ref('');
+            const hasUnsavedChanges = ref(false);
+            const saving = ref(false);
+            const saveError = ref('');
+            const saveSuccess = ref('');
+            const fileInfo = ref(null);
+            const fullscreenEdit = ref(false);
+            
+            // 对话框
+            const showCreateDialog = ref(false);
+            const createType = ref('');
+            const newFileId = ref('');
+            const showDeleteDialog = ref(false);
+            const deleteTarget = ref(null);
 
-            // 属性名映射
-            const attrNames = {
-                li: '力 (伤害)',
-                shen: '身 (速度)',
-                ti: '体 (生命)',
-                zhi: '智 (观察)',
-                jue: '觉 (直觉)',
-                xin: '心 (抗性)',
-                bian_pool: '变 (资源)'
-            };
+            const attrNames = { li: '力', shen: '身', ti: '体', zhi: '智', jue: '觉', xin: '心' };
 
-            // 计算属性
             const filteredCharacters = computed(() => {
                 if (!searchQuery.value) return characters.value;
                 const q = searchQuery.value.toLowerCase();
                 return Object.fromEntries(
-                    Object.entries(characters.value).filter(([id, char]) => 
-                        char.name?.toLowerCase().includes(q) || id.toLowerCase().includes(q)
-                    )
+                    Object.entries(characters.value).filter(([id, c]) => 
+                        c.name?.toLowerCase().includes(q) || id.includes(q))
                 );
             });
 
@@ -382,13 +458,11 @@
                 if (!searchQuery.value) return skills.value;
                 const q = searchQuery.value.toLowerCase();
                 return Object.fromEntries(
-                    Object.entries(skills.value).filter(([id, skill]) => 
-                        skill.name?.toLowerCase().includes(q) || id.toLowerCase().includes(q)
-                    )
+                    Object.entries(skills.value).filter(([id, s]) => 
+                        s.name?.toLowerCase().includes(q) || id.includes(q))
                 );
             });
 
-            // 方法
             const fetchData = async () => {
                 try {
                     const res = await fetch('/api/data');
@@ -399,136 +473,288 @@
                         formulas.value = json.data.formulas || {};
                         stories.value = json.data.stories || {};
                         lastLoaded.value = new Date(json.data.last_loaded).toLocaleString('zh-CN');
-                        
-                        // 初始化沙盒选择
-                        const charIds = Object.keys(characters.value);
-                        const skillIds = Object.keys(skills.value);
-                        if (charIds.length > 0) {
-                            sandbox.attackerId = sandbox.attackerId || charIds[0];
-                            sandbox.defenderId = sandbox.defenderId || charIds[charIds.length > 1 ? 1 : 0];
-                        }
-                        if (skillIds.length > 0) {
-                            sandbox.skillId = sandbox.skillId || skillIds[0];
-                        }
                     }
-                } catch (e) {
-                    console.error('Failed to fetch data:', e);
-                }
+                } catch (e) { console.error(e); }
             };
 
             const reloadData = async () => {
-                try {
-                    await fetch('/api/reload', { method: 'POST' });
-                    await fetchData();
-                } catch (e) {
-                    console.error('Failed to reload:', e);
-                }
+                await fetch('/api/reload', { method: 'POST' });
+                await fetchData();
             };
 
-            const connectWebSocket = () => {
-                const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-                ws.value = new WebSocket(`${protocol}//${window.location.host}/ws`);
-                
-                ws.value.onopen = () => {
-                    wsConnected.value = true;
-                    console.log('WebSocket connected');
-                };
-                
-                ws.value.onmessage = (event) => {
-                    const data = JSON.parse(event.data);
+            const connectWS = () => {
+                const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+                ws.value = new WebSocket(`${proto}//${location.host}/ws`);
+                ws.value.onopen = () => wsConnected.value = true;
+                ws.value.onmessage = (e) => {
+                    const data = JSON.parse(e.data);
                     if (data.type === 'data_reload') {
-                        console.log('Data reloaded:', data);
                         fetchData();
                         recentReload.value = true;
                         setTimeout(() => recentReload.value = false, 2000);
                     }
                 };
-                
                 ws.value.onclose = () => {
                     wsConnected.value = false;
-                    setTimeout(connectWebSocket, 3000);
+                    setTimeout(connectWS, 3000);
                 };
             };
 
-            const toggleSection = (section) => {
-                expandedSections[section] = !expandedSections[section];
+            const toggleSection = (s) => expanded[s] = !expanded[s];
+            
+            const selectItem = async (type, id, data) => {
+                selected.value = { type, id, data };
+                hasUnsavedChanges.value = false;
+                saveError.value = '';
+                saveSuccess.value = '';
+                fileInfo.value = null;
+                
+                if (editMode.value) {
+                    await loadFileContent(type, id);
+                }
             };
-
-            const selectItem = (type, id, data) => {
-                selectedItem.value = { type, id, data };
-            };
-
-            const previewCombat = async () => {
+            
+            const loadFileContent = async (type, id) => {
                 try {
-                    const res = await fetch('/api/combat/preview', {
+                    const fileType = type === 'formula' ? 'formula' : type;
+                    const fileId = type === 'formula' ? 'formulas' : id;
+                    const res = await fetch(`/api/file/${fileType}/${fileId}`);
+                    const json = await res.json();
+                    if (json.success) {
+                        editorContent.value = json.content;
+                        originalContent.value = json.content;
+                        fileInfo.value = {
+                            filename: json.filename,
+                            file_id: json.file_id,
+                            is_list: json.is_list,
+                            skill_index: json.skill_index
+                        };
+                    } else {
+                        editorContent.value = '';
+                        originalContent.value = '';
+                        saveError.value = '加载文件失败';
+                    }
+                } catch (e) {
+                    console.error('加载文件失败:', e);
+                    editorContent.value = '';
+                    originalContent.value = '';
+                    saveError.value = '加载文件失败: ' + e.message;
+                }
+            };
+            
+            const toggleEditMode = async () => {
+                editMode.value = !editMode.value;
+                if (editMode.value && selected.value) {
+                    await loadFileContent(selected.value.type, selected.value.id);
+                }
+            };
+            
+            const toggleFullscreen = () => {
+                fullscreenEdit.value = !fullscreenEdit.value;
+            };
+            
+            const markUnsaved = () => {
+                hasUnsavedChanges.value = editorContent.value !== originalContent.value;
+            };
+            
+            const saveFile = async () => {
+                if (!selected.value) return;
+                
+                saving.value = true;
+                saveError.value = '';
+                saveSuccess.value = '';
+                
+                try {
+                    // 使用实际文件ID（如果有的话）
+                    const fileId = fileInfo.value?.file_id || selected.value.id;
+                    
+                    const res = await fetch('/api/save', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
-                            attacker_id: sandbox.attackerId,
-                            defender_id: sandbox.defenderId,
-                            skill_id: sandbox.skillId
+                            file_type: selected.value.type,
+                            file_id: fileId,
+                            content: editorContent.value
                         })
                     });
-                    sandboxResult.value = await res.json();
+                    const json = await res.json();
+                    
+                    if (json.success) {
+                        originalContent.value = editorContent.value;
+                        hasUnsavedChanges.value = false;
+                        saveSuccess.value = json.message;
+                        await fetchData();
+                        setTimeout(() => saveSuccess.value = '', 3000);
+                    } else {
+                        saveError.value = json.detail || '保存失败';
+                    }
                 } catch (e) {
-                    console.error('Preview failed:', e);
+                    saveError.value = e.message;
+                } finally {
+                    saving.value = false;
+                }
+            };
+            
+            const revertChanges = () => {
+                editorContent.value = originalContent.value;
+                hasUnsavedChanges.value = false;
+            };
+            
+            const createNew = (type) => {
+                createType.value = type;
+                newFileId.value = '';
+                showCreateDialog.value = true;
+            };
+            
+            const confirmCreate = async () => {
+                if (!newFileId.value.trim()) return;
+                
+                let template = '';
+                if (createType.value === 'character') {
+                    template = `id: "${newFileId.value}"
+name: "新角色"
+title: "称号"
+description: "角色描述"
+
+attributes:
+  li: 30
+  shen: 30
+  ti: 30
+  zhi: 30
+  jue: 30
+  xin: 30
+
+resources:
+  xue: 100
+  xue_max: 100
+  qi: 80
+  qi_max: 80
+  bian_max: 10
+
+knowledge_tags: []
+tags: []
+mastery: {}`;
+                } else if (createType.value === 'skill') {
+                    template = `id: "${newFileId.value}"
+name: "新招式"
+type: "advance"
+category: "基础"
+description: "招式描述"
+
+cost_bian: "2"
+cost_qi: "0"
+
+stealth: 0.0
+knowledge_tag: null
+
+effects:
+  - type: "damage"
+    timing: "instant"
+    name: "伤害"
+    formula: "user.attributes.li * 0.8"`;
+                } else if (createType.value === 'story') {
+                    template = `# 新章节
+
+---
+
+## 场景: 开场
+
+**地点**: 未知
+
+**描述**: 场景描述
+
+**旁白**:
+> 这里是旁白内容。
+
+**角色名** (情绪):
+> 对话内容`;
+                }
+                
+                try {
+                    const res = await fetch('/api/save', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            file_type: createType.value,
+                            file_id: newFileId.value,
+                            content: template
+                        })
+                    });
+                    const json = await res.json();
+                    if (json.success) {
+                        showCreateDialog.value = false;
+                        await fetchData();
+                    }
+                } catch (e) {
+                    console.error('创建失败:', e);
+                }
+            };
+            
+            const deleteItem = (type, id) => {
+                deleteTarget.value = { type, id };
+                showDeleteDialog.value = true;
+            };
+            
+            const confirmDelete = async () => {
+                if (!deleteTarget.value) return;
+                
+                try {
+                    const res = await fetch(`/api/delete/${deleteTarget.value.type}/${deleteTarget.value.id}`, {
+                        method: 'DELETE'
+                    });
+                    const json = await res.json();
+                    if (json.success) {
+                        showDeleteDialog.value = false;
+                        if (selected.value?.id === deleteTarget.value.id) {
+                            selected.value = null;
+                        }
+                        await fetchData();
+                    }
+                } catch (e) {
+                    console.error('删除失败:', e);
                 }
             };
 
-            const getAttrName = (attr) => attrNames[attr] || attr;
+            const attrName = (a) => attrNames[a] || a;
+            const typeColor = (t) => ({ advance: 'text-red-400', retreat: 'text-blue-400', neutral: 'text-gray-400' }[t] || 'text-gray-400');
+            const typeBadge = (t) => ({ advance: 'bg-red-900/50 text-red-300', retreat: 'bg-blue-900/50 text-blue-300', neutral: 'bg-gray-700' }[t] || 'bg-gray-700');
+            const typeName = (t) => ({ advance: '进', retreat: '退', neutral: '中' }[t] || t);
+            const effectColor = (t) => ({ damage: 'text-red-400', buff: 'text-green-400', debuff: 'text-purple-400', heal: 'text-green-300', recover: 'text-cyan-400', charge: 'text-yellow-400' }[t] || 'text-gray-400');
+            const effectIcon = (t) => ({ damage: '⚔️', buff: '⬆️', debuff: '⬇️', heal: '💚', recover: '🔋', charge: '⚡', momentum_shift: '🌀' }[t] || '•');
 
-            const getSkillTypeColor = (type) => ({
-                advance: 'text-red-400',
-                retreat: 'text-blue-400',
-                neutral: 'text-gray-400'
-            }[type] || 'text-gray-400');
+            // Ctrl+S / Cmd+S 快捷键
+            const handleKeydown = (e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key === 's' && editMode.value) {
+                    e.preventDefault();
+                    saveFile();
+                }
+                if (e.key === 'Escape' && fullscreenEdit.value) {
+                    fullscreenEdit.value = false;
+                }
+            };
 
-            const getSkillTypeBg = (type) => ({
-                advance: 'bg-red-900/50 text-red-300',
-                retreat: 'bg-blue-900/50 text-blue-300',
-                neutral: 'bg-gray-700 text-gray-300'
-            }[type] || 'bg-gray-700');
-
-            const getSkillTypeName = (type) => ({
-                advance: '进',
-                retreat: '退',
-                neutral: '中'
-            }[type] || type);
-
-            const getEffectColor = (type) => ({
-                damage: 'text-red-400',
-                buff: 'text-green-400',
-                debuff: 'text-purple-400',
-                heal: 'text-green-300',
-                momentum_shift: 'text-yellow-400'
-            }[type] || 'text-gray-400');
-
-            const getEffectIcon = (type) => ({
-                damage: '⚔️',
-                buff: '⬆️',
-                debuff: '⬇️',
-                heal: '💚',
-                momentum_shift: '🌀'
-            }[type] || '•');
-
-            onMounted(() => {
-                fetchData();
-                connectWebSocket();
+            onMounted(() => { 
+                fetchData(); 
+                connectWS();
+                document.addEventListener('keydown', handleKeydown);
             });
-
-            onUnmounted(() => {
+            
+            onUnmounted(() => { 
                 if (ws.value) ws.value.close();
+                document.removeEventListener('keydown', handleKeydown);
             });
 
             return {
                 characters, skills, formulas, stories, lastLoaded,
-                searchQuery, selectedItem, expandedSections,
+                searchQuery, selected, expanded,
                 wsConnected, recentReload,
-                sandbox, sandboxResult,
                 filteredCharacters, filteredSkills,
-                fetchData, reloadData, toggleSection, selectItem, previewCombat,
-                getAttrName, getSkillTypeColor, getSkillTypeBg, getSkillTypeName,
-                getEffectColor, getEffectIcon
+                editMode, editorContent, hasUnsavedChanges, saving, saveError, saveSuccess, fileInfo, fullscreenEdit,
+                showCreateDialog, createType, newFileId, showDeleteDialog, deleteTarget,
+                fetchData, reloadData, toggleSection, selectItem,
+                toggleEditMode, toggleFullscreen, markUnsaved, saveFile, revertChanges,
+                createNew, confirmCreate, deleteItem, confirmDelete,
+                attrName, typeColor, typeBadge, typeName, effectColor, effectIcon
             };
         }
     }).mount('#app');

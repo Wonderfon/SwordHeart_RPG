@@ -52,10 +52,10 @@ def print_banner():
     banner = """
 ╔══════════════════════════════════════════════════════════════╗
 ║                                                              ║
-║     ⚔️  剑之心 (SwordHeart) RPG Engine  ⚔️                   ║
+║     ⚔️  剑之心 (SwordHeart) RPG Engine v2.0  ⚔️              ║
 ║                                                              ║
 ║     数据驱动的中式武侠 RPG 引擎                                ║
-║     Version 1.0.0                                            ║
+║     新增：蓄招系统 | 读招系统 | 血/气/变资源                    ║
 ║                                                              ║
 ╚══════════════════════════════════════════════════════════════╝
     """
@@ -76,10 +76,13 @@ def main():
     print(f"📂 项目目录: {project_root}")
     print(f"🌐 服务地址: http://{HOST}:{PORT}")
     print(f"📊 Dashboard: http://{HOST}:{PORT}/dashboard/")
+    print(f"🎮 战斗试玩: http://{HOST}:{PORT}/dashboard/gameplay.html")
+    print(f"📜 剧情模式: http://{HOST}:{PORT}/dashboard/story.html")
     print(f"📖 API 文档: http://{HOST}:{PORT}/docs")
     print(f"🔄 调试模式: {'开启' if DEBUG else '关闭'}")
     print()
     print("=" * 60)
+    print("v2.0 新特性: 蓄招系统 | 读招等级 | 血/气/变资源")
     print("修改 /data 目录下的 YAML 文件将自动热更新")
     print("按 Ctrl+C 停止服务器")
     print("=" * 60)

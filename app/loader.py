@@ -1,7 +1,7 @@
 """
-剑之心 (SwordHeart) - 数据加载器
+剑之心 (SwordHeart) - 数据加载器 v2.0
 负责从 /data 目录加载 YAML/Markdown 文件到内存
-支持动态属性扩展，无需硬编码属性名
+支持动态属性扩展，兼容新版数据结构（血/气/变）
 """
 
 import os
@@ -29,16 +29,14 @@ logger = logging.getLogger("SwordHeart.Loader")
 
 
 # ============================================================
-# 动态对象类 - 支持任意属性访问
+# 动态对象类
 # ============================================================
 class DynamicObject:
     """
     动态对象类，支持从字典创建对象并允许任意属性访问
-    这是实现"配置即代码"的核心类
     """
     
     def __init__(self, data: Dict[str, Any] = None, **kwargs):
-        """从字典或关键字参数初始化"""
         if data:
             for key, value in data.items():
                 if isinstance(value, dict):
@@ -54,7 +52,6 @@ class DynamicObject:
             setattr(self, key, value)
     
     def __getattr__(self, name: str) -> Any:
-        """访问不存在的属性时返回 None 而不是抛出异常"""
         return None
     
     def __repr__(self) -> str:
@@ -62,7 +59,6 @@ class DynamicObject:
         return f"DynamicObject({attrs})"
     
     def to_dict(self) -> Dict[str, Any]:
-        """转换回字典格式"""
         result = {}
         for key, value in self.__dict__.items():
             if isinstance(value, DynamicObject):
@@ -77,7 +73,6 @@ class DynamicObject:
         return result
     
     def get(self, key: str, default: Any = None) -> Any:
-        """类似字典的 get 方法"""
         return getattr(self, key, default)
 
 
@@ -86,7 +81,6 @@ class DynamicObject:
 # ============================================================
 @dataclass
 class GameData:
-    """游戏数据存储容器"""
     characters: Dict[str, DynamicObject] = field(default_factory=dict)
     skills: Dict[str, DynamicObject] = field(default_factory=dict)
     formulas: DynamicObject = field(default_factory=DynamicObject)
@@ -95,7 +89,6 @@ class GameData:
     load_errors: List[Dict[str, str]] = field(default_factory=list)
     
     def to_dict(self) -> Dict[str, Any]:
-        """转换为可序列化的字典"""
         return {
             "characters": {k: v.to_dict() for k, v in self.characters.items()},
             "skills": {k: v.to_dict() for k, v in self.skills.items()},
@@ -116,15 +109,7 @@ GAME_DATA = GameData()
 # 加载函数
 # ============================================================
 def load_yaml_file(file_path: Path) -> Optional[Any]:
-    """
-    安全加载单个 YAML 文件
-    
-    Args:
-        file_path: YAML 文件路径
-        
-    Returns:
-        解析后的数据，失败返回 None
-    """
+    """安全加载单个 YAML 文件"""
     try:
         with open(file_path, 'r', encoding='utf-8') as f:
             data = yaml.safe_load(f)
@@ -151,15 +136,7 @@ def load_yaml_file(file_path: Path) -> Optional[Any]:
 
 
 def load_markdown_file(file_path: Path) -> Optional[str]:
-    """
-    加载 Markdown 文件
-    
-    Args:
-        file_path: Markdown 文件路径
-        
-    Returns:
-        文件内容字符串
-    """
+    """加载 Markdown 文件"""
     try:
         with open(file_path, 'r', encoding='utf-8') as f:
             content = f.read()
@@ -176,6 +153,66 @@ def load_markdown_file(file_path: Path) -> Optional[str]:
         return None
 
 
+def _migrate_character_data(data: Dict) -> Dict:
+    """
+    迁移旧版角色数据到新版格式
+    兼容 combat_state -> resources
+    """
+    if 'resources' not in data and 'combat_state' in data:
+        cs = data['combat_state']
+        attrs = data.get('attributes', {})
+        data['resources'] = {
+            'xue': cs.get('current_hp', attrs.get('ti', 50) * 2),
+            'xue_max': cs.get('max_hp', attrs.get('ti', 50) * 2),
+            'qi': cs.get('current_qi', attrs.get('ti', 50) * 2),
+            'qi_max': cs.get('max_qi', attrs.get('ti', 50) * 2),
+            'bian_max': attrs.get('bian_pool', 10)
+        }
+    
+    # 确保 resources 存在
+    if 'resources' not in data:
+        attrs = data.get('attributes', {})
+        data['resources'] = {
+            'xue': attrs.get('ti', 50) * 2,
+            'xue_max': attrs.get('ti', 50) * 2,
+            'qi': attrs.get('ti', 50) * 2 + attrs.get('xin', 0),
+            'qi_max': attrs.get('ti', 50) * 2 + attrs.get('xin', 0),
+            'bian_max': attrs.get('bian_pool', 10)
+        }
+    
+    # 确保 knowledge_tags 存在
+    if 'knowledge_tags' not in data:
+        data['knowledge_tags'] = []
+    
+    return data
+
+
+def _migrate_skill_data(data: Dict) -> Dict:
+    """
+    迁移旧版招式数据到新版格式
+    兼容 cost_formula -> cost_bian
+    """
+    # cost_formula -> cost_bian
+    if 'cost_formula' in data and 'cost_bian' not in data:
+        data['cost_bian'] = data['cost_formula']
+    
+    # 确保 cost_qi 存在
+    if 'cost_qi' not in data:
+        data['cost_qi'] = "0"
+    
+    # 确保 stealth 存在
+    if 'stealth' not in data:
+        data['stealth'] = 0.0
+    
+    # 迁移 effects 的 timing
+    if 'effects' in data:
+        for effect in data['effects']:
+            if isinstance(effect, dict) and 'timing' not in effect:
+                effect['timing'] = 'instant'
+    
+    return data
+
+
 def load_characters(characters_dir: Path) -> Dict[str, DynamicObject]:
     """加载所有角色定义"""
     characters = {}
@@ -187,6 +224,9 @@ def load_characters(characters_dir: Path) -> Dict[str, DynamicObject]:
     for file_path in characters_dir.glob("*.yaml"):
         data = load_yaml_file(file_path)
         if data and isinstance(data, dict):
+            # 迁移数据格式
+            data = _migrate_character_data(data)
+            
             char_id = data.get('id', file_path.stem)
             characters[char_id] = DynamicObject(data)
             logger.info(f"加载角色: {data.get('name', char_id)} ({char_id})")
@@ -209,13 +249,15 @@ def load_skills(skills_dir: Path) -> Dict[str, DynamicObject]:
             if isinstance(data, list):
                 for skill_data in data:
                     if isinstance(skill_data, dict):
+                        skill_data = _migrate_skill_data(skill_data)
                         skill_id = skill_data.get('id', f"skill_{len(skills)}")
                         skills[skill_id] = DynamicObject(skill_data)
-                        logger.info(f"加载招式: {skill_data.get('name', skill_id)} ({skill_id})")
+                        logger.info(f"加载招式: {skill_data.get('name', skill_id)}")
             elif isinstance(data, dict):
+                data = _migrate_skill_data(data)
                 skill_id = data.get('id', file_path.stem)
                 skills[skill_id] = DynamicObject(data)
-                logger.info(f"加载招式: {data.get('name', skill_id)} ({skill_id})")
+                logger.info(f"加载招式: {data.get('name', skill_id)}")
     
     return skills
 
@@ -230,7 +272,7 @@ def load_formulas(config_dir: Path) -> DynamicObject:
     
     data = load_yaml_file(formulas_file)
     if data and isinstance(data, dict):
-        logger.info(f"加载公式配置: {len(data)} 条公式")
+        logger.info(f"加载公式配置: {len(data)} 条")
         return DynamicObject(data)
     
     return DynamicObject()
@@ -255,15 +297,7 @@ def load_stories(story_dir: Path) -> Dict[str, str]:
 
 
 def load_all_data(data_dir: Path = None) -> GameData:
-    """
-    加载所有游戏数据
-    
-    Args:
-        data_dir: 数据目录路径，默认使用全局配置
-        
-    Returns:
-        GameData 实例
-    """
+    """加载所有游戏数据"""
     global GAME_DATA
     
     if data_dir is None:
@@ -271,17 +305,14 @@ def load_all_data(data_dir: Path = None) -> GameData:
     
     logger.info(f"开始加载游戏数据: {data_dir}")
     
-    # 清空之前的错误记录
     GAME_DATA.load_errors = []
     
-    # 加载各类数据
     GAME_DATA.characters = load_characters(data_dir / "characters")
     GAME_DATA.skills = load_skills(data_dir / "skills")
     GAME_DATA.formulas = load_formulas(data_dir / "config")
     GAME_DATA.stories = load_stories(data_dir / "story")
     GAME_DATA.last_loaded = datetime.now()
     
-    # 统计信息
     logger.info(f"数据加载完成:")
     logger.info(f"  - 角色: {len(GAME_DATA.characters)}")
     logger.info(f"  - 招式: {len(GAME_DATA.skills)}")
@@ -292,18 +323,14 @@ def load_all_data(data_dir: Path = None) -> GameData:
 
 
 def reload_single_file(file_path: Path) -> bool:
-    """
-    重新加载单个文件（用于热更新）
-    
-    Args:
-        file_path: 被修改的文件路径
-        
-    Returns:
-        是否成功重载
-    """
+    """重新加载单个文件（用于热更新）"""
     global GAME_DATA
     
-    relative_path = file_path.relative_to(DATA_DIR)
+    try:
+        relative_path = file_path.relative_to(DATA_DIR)
+    except ValueError:
+        return False
+        
     parts = relative_path.parts
     
     logger.info(f"热更新文件: {file_path}")
@@ -312,9 +339,9 @@ def reload_single_file(file_path: Path) -> bool:
         if parts[0] == "characters" and file_path.suffix == ".yaml":
             data = load_yaml_file(file_path)
             if data:
+                data = _migrate_character_data(data)
                 char_id = data.get('id', file_path.stem)
                 GAME_DATA.characters[char_id] = DynamicObject(data)
-                logger.info(f"热更新角色: {char_id}")
                 return True
                 
         elif parts[0] == "skills" and file_path.suffix == ".yaml":
@@ -322,20 +349,20 @@ def reload_single_file(file_path: Path) -> bool:
             if data:
                 if isinstance(data, list):
                     for skill_data in data:
+                        skill_data = _migrate_skill_data(skill_data)
                         skill_id = skill_data.get('id')
                         if skill_id:
                             GAME_DATA.skills[skill_id] = DynamicObject(skill_data)
                 else:
+                    data = _migrate_skill_data(data)
                     skill_id = data.get('id', file_path.stem)
                     GAME_DATA.skills[skill_id] = DynamicObject(data)
-                logger.info(f"热更新招式文件: {file_path.name}")
                 return True
                 
         elif parts[0] == "config" and file_path.name == "formulas.yaml":
             data = load_yaml_file(file_path)
             if data:
                 GAME_DATA.formulas = DynamicObject(data)
-                logger.info("热更新公式配置")
                 return True
                 
         elif parts[0] == "story" and file_path.suffix == ".md":
@@ -343,7 +370,6 @@ def reload_single_file(file_path: Path) -> bool:
             if content:
                 story_id = file_path.stem
                 GAME_DATA.stories[story_id] = content
-                logger.info(f"热更新剧情: {story_id}")
                 return True
                 
     except Exception as e:
@@ -363,16 +389,15 @@ def get_skill(skill_id: str) -> Optional[DynamicObject]:
     return GAME_DATA.skills.get(skill_id)
 
 
-def get_formula(formula_name: str) -> Optional[str]:
-    """获取公式字符串"""
+def get_formula(formula_name: str) -> Optional[Any]:
+    """获取公式"""
     return getattr(GAME_DATA.formulas, formula_name, None)
 
 
 # ============================================================
-# 主函数（独立运行测试）
+# 主函数
 # ============================================================
 if __name__ == "__main__":
-    # 测试加载
     print("=" * 60)
     print("剑之心 (SwordHeart) - 数据加载器测试")
     print("=" * 60)
@@ -381,15 +406,9 @@ if __name__ == "__main__":
     
     print("\n已加载的角色:")
     for char_id, char in data.characters.items():
-        print(f"  - {char.name} (ID: {char_id})")
-        print(f"    属性: 力={char.attributes.li}, 心={char.attributes.xin}")
+        res = char.resources
+        print(f"  - {char.name} (血:{res.xue_max}, 气:{res.qi_max}, 变:{res.bian_max})")
     
     print("\n已加载的招式:")
     for skill_id, skill in data.skills.items():
-        print(f"  - {skill.name} (ID: {skill_id}, 类型: {skill.type})")
-    
-    print("\n公式配置:")
-    formulas = data.formulas.to_dict()
-    for key in formulas:
-        if isinstance(formulas[key], str):
-            print(f"  - {key}: {formulas[key][:50]}...")
+        print(f"  - {skill.name} ({skill.type}) [变:{skill.cost_bian}, 气:{skill.cost_qi}]")

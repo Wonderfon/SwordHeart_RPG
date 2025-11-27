@@ -6,128 +6,369 @@
     <title>剑之心 - 战斗</title>
     <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
     <script src="https://cdn.tailwindcss.com"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;700&family=ZCOOL+XiaoWei&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;700&family=ZCOOL+XiaoWei&family=Ma+Shan+Zheng&display=swap" rel="stylesheet">
     <style>
-        body { font-family: 'Noto Serif SC', serif; }
+        :root {
+            --ink-black: #1a1a1a;
+            --ink-dark: #2d2a26;
+            --ink-medium: #3d3a36;
+            --paper-cream: #f5f0e6;
+            --paper-aged: #e8e0d0;
+            --gold-light: #d4af37;
+            --gold-dark: #b8860b;
+            --blood-red: #8b0000;
+            --jade-green: #2e8b57;
+            --sky-blue: #4682b4;
+            --mist-purple: #6b5b7a;
+        }
+        
+        body { 
+            font-family: 'Noto Serif SC', serif;
+            background: linear-gradient(135deg, #0f0f14 0%, #1a1a24 50%, #0d0d12 100%);
+        }
         .title-font { font-family: 'ZCOOL XiaoWei', serif; }
+        .calligraphy { font-family: 'Ma Shan Zheng', cursive; }
         
-        .resource-bar { transition: width 0.4s ease-out; }
+        /* 水墨纹理背景 */
+        .ink-bg {
+            background-image: 
+                radial-gradient(ellipse at 20% 30%, rgba(45, 42, 38, 0.6) 0%, transparent 50%),
+                radial-gradient(ellipse at 80% 70%, rgba(45, 42, 38, 0.4) 0%, transparent 50%),
+                linear-gradient(180deg, rgba(26, 26, 26, 0.95) 0%, rgba(15, 15, 20, 0.98) 100%);
+            background-attachment: fixed;
+        }
         
-        .skill-card {
-            transition: all 0.2s ease;
-            cursor: pointer;
+        /* 古风边框装饰 */
+        .ancient-border {
+            border: 1px solid rgba(212, 175, 55, 0.3);
+            box-shadow: 
+                inset 0 0 20px rgba(0, 0, 0, 0.5),
+                0 0 10px rgba(212, 175, 55, 0.1);
             position: relative;
         }
+        .ancient-border::before {
+            content: '';
+            position: absolute;
+            top: 3px; left: 3px; right: 3px; bottom: 3px;
+            border: 1px solid rgba(212, 175, 55, 0.15);
+            pointer-events: none;
+        }
+        
+        /* 卷轴样式面板 */
+        .scroll-panel {
+            background: linear-gradient(135deg, 
+                rgba(45, 42, 38, 0.95) 0%, 
+                rgba(35, 32, 28, 0.98) 50%,
+                rgba(40, 37, 33, 0.95) 100%);
+            border: 2px solid rgba(212, 175, 55, 0.4);
+            border-radius: 4px;
+            box-shadow: 
+                0 4px 20px rgba(0, 0, 0, 0.6),
+                inset 0 1px 0 rgba(255, 255, 255, 0.05);
+        }
+        
+        /* 资源条样式 */
+        .resource-bar { 
+            transition: width 0.4s ease-out;
+            border-radius: 2px;
+        }
+        .resource-bar-xue {
+            background: linear-gradient(90deg, #6b0000 0%, #8b0000 50%, #a00000 100%);
+            box-shadow: 0 0 8px rgba(139, 0, 0, 0.5);
+        }
+        .resource-bar-qi {
+            background: linear-gradient(90deg, #4b0082 0%, #6b238e 50%, #8b008b 100%);
+            box-shadow: 0 0 8px rgba(138, 43, 226, 0.5);
+        }
+        .resource-bar-bian {
+            background: linear-gradient(90deg, #006666 0%, #008888 50%, #00aaaa 100%);
+            box-shadow: 0 0 8px rgba(0, 139, 139, 0.5);
+        }
+        .resource-track {
+            background: rgba(0, 0, 0, 0.6);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 3px;
+        }
+        
+        /* 招式卡片 - 核心改进 */
+        .skill-card {
+            transition: all 0.3s ease;
+            cursor: pointer;
+            position: relative;
+            background: linear-gradient(145deg, 
+                rgba(45, 42, 38, 0.9) 0%, 
+                rgba(30, 28, 25, 0.95) 100%);
+            border: 2px solid rgba(100, 100, 100, 0.3);
+            border-radius: 6px;
+            min-height: 100px;
+            overflow: hidden;
+        }
+        .skill-card::before {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; right: 0;
+            height: 3px;
+            background: linear-gradient(90deg, transparent, currentColor, transparent);
+            opacity: 0.5;
+        }
         .skill-card:hover:not(.disabled) {
-            transform: translateY(-3px);
-            box-shadow: 0 6px 20px rgba(0,0,0,0.4);
+            transform: translateY(-5px) scale(1.02);
+            box-shadow: 
+                0 10px 30px rgba(0, 0, 0, 0.5),
+                0 0 20px rgba(212, 175, 55, 0.2);
         }
         .skill-card:hover .skill-tooltip {
             display: block;
         }
-        .skill-card.disabled { opacity: 0.4; cursor: not-allowed; }
-        .skill-card.advance { border-color: #dc2626; }
-        .skill-card.retreat { border-color: #2563eb; }
-        .skill-card.neutral { border-color: #9ca3af; }
+        .skill-card.disabled { 
+            opacity: 0.35; 
+            cursor: not-allowed;
+            filter: grayscale(50%);
+        }
+        .skill-card.advance { 
+            border-color: rgba(180, 50, 50, 0.6);
+            color: #e74c3c;
+        }
+        .skill-card.advance::before {
+            background: linear-gradient(90deg, transparent, #e74c3c, transparent);
+        }
+        .skill-card.retreat { 
+            border-color: rgba(70, 130, 180, 0.6);
+            color: #5dade2;
+        }
+        .skill-card.retreat::before {
+            background: linear-gradient(90deg, transparent, #5dade2, transparent);
+        }
+        .skill-card.neutral { 
+            border-color: rgba(150, 150, 150, 0.4);
+            color: #95a5a6;
+        }
         
+        /* 招式提示框 */
         .skill-tooltip {
             display: none;
             position: absolute;
             bottom: 100%;
             left: 50%;
             transform: translateX(-50%);
-            width: 200px;
-            padding: 8px;
-            background: rgba(17, 24, 39, 0.98);
-            border: 1px solid rgba(251, 191, 36, 0.5);
+            width: 220px;
+            padding: 12px;
+            background: rgba(20, 18, 15, 0.98);
+            border: 2px solid rgba(212, 175, 55, 0.5);
             border-radius: 6px;
-            font-size: 11px;
+            font-size: 12px;
             z-index: 100;
-            margin-bottom: 4px;
-            box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+            margin-bottom: 8px;
+            box-shadow: 0 8px 25px rgba(0, 0, 0, 0.7);
+        }
+        .skill-tooltip::after {
+            content: '';
+            position: absolute;
+            top: 100%;
+            left: 50%;
+            transform: translateX(-50%);
+            border: 8px solid transparent;
+            border-top-color: rgba(212, 175, 55, 0.5);
         }
         
+        /* 已选招式槽 - 关键改进 */
         .move-slot {
-            min-height: 50px;
+            min-height: 80px;
+            padding: 12px !important;
             transition: all 0.3s ease;
+            background: rgba(0, 0, 0, 0.3);
+            border: 1px dashed rgba(100, 100, 100, 0.3);
+            border-radius: 6px;
         }
-        .move-slot.filled { background: rgba(251, 191, 36, 0.1); }
+        .move-slot.filled { 
+            background: linear-gradient(135deg, 
+                rgba(212, 175, 55, 0.15) 0%,
+                rgba(212, 175, 55, 0.08) 100%);
+            border: 2px solid rgba(212, 175, 55, 0.4);
+            box-shadow: 0 2px 8px rgba(212, 175, 55, 0.1);
+        }
+        .move-slot .move-name {
+            font-size: 15px;
+            font-weight: bold;
+            margin-bottom: 6px;
+        }
+        .move-slot .move-cost {
+            font-size: 13px;
+        }
         
+        /* 读招等级颜色 */
         .read-level-D { color: #6b7280; }
-        .read-level-C { color: #f59e0b; }
-        .read-level-B { color: #10b981; }
-        .read-level-A { color: #3b82f6; }
+        .read-level-C { color: #d4af37; }
+        .read-level-B { color: #2e8b57; }
+        .read-level-A { color: #4682b4; }
         
+        /* 动画效果 */
         @keyframes pulse-glow {
             0%, 100% { box-shadow: 0 0 5px currentColor; }
-            50% { box-shadow: 0 0 20px currentColor; }
+            50% { box-shadow: 0 0 25px currentColor, 0 0 40px currentColor; }
         }
         .pulse-glow { animation: pulse-glow 1.5s infinite; }
         
         @keyframes turn-indicator {
-            0%, 100% { transform: scale(1); }
-            50% { transform: scale(1.1); }
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.05); opacity: 0.8; }
         }
-        .turn-active { animation: turn-indicator 1s infinite; }
+        .turn-active { animation: turn-indicator 1.2s infinite ease-in-out; }
         
-        .combat-log { max-height: 300px; overflow-y: auto; }
-        .combat-log::-webkit-scrollbar { width: 4px; }
-        .combat-log::-webkit-scrollbar-thumb { background: #4b5563; border-radius: 2px; }
+        @keyframes ink-spread {
+            0% { transform: scale(0.95); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .ink-spread { animation: ink-spread 0.5s ease-out; }
         
-        .actor-highlight-player { border-color: #3b82f6 !important; box-shadow: 0 0 15px rgba(59, 130, 246, 0.5); }
-        .actor-highlight-enemy { border-color: #ef4444 !important; box-shadow: 0 0 15px rgba(239, 68, 68, 0.5); }
+        /* 战斗日志 */
+        .combat-log { 
+            max-height: 100%;
+            overflow-y: auto;
+            scrollbar-width: thin;
+            scrollbar-color: rgba(212, 175, 55, 0.3) transparent;
+        }
+        .combat-log::-webkit-scrollbar { width: 6px; }
+        .combat-log::-webkit-scrollbar-thumb { 
+            background: rgba(212, 175, 55, 0.3);
+            border-radius: 3px;
+        }
+        .combat-log::-webkit-scrollbar-track { background: transparent; }
+        
+        /* 角色高亮 */
+        .actor-highlight-player { 
+            border-color: rgba(70, 130, 180, 0.8) !important;
+            box-shadow: 
+                0 0 20px rgba(70, 130, 180, 0.4),
+                inset 0 0 15px rgba(70, 130, 180, 0.1);
+        }
+        .actor-highlight-enemy { 
+            border-color: rgba(180, 50, 50, 0.8) !important;
+            box-shadow: 
+                0 0 20px rgba(180, 50, 50, 0.4),
+                inset 0 0 15px rgba(180, 50, 50, 0.1);
+        }
+        
+        /* 按钮样式 */
+        .btn-gold {
+            background: linear-gradient(135deg, #b8860b 0%, #d4af37 50%, #b8860b 100%);
+            color: #1a1a1a;
+            font-weight: bold;
+            border: none;
+            box-shadow: 0 4px 15px rgba(212, 175, 55, 0.3);
+            transition: all 0.3s ease;
+        }
+        .btn-gold:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(212, 175, 55, 0.5);
+        }
+        
+        .btn-action {
+            background: linear-gradient(135deg, rgba(70, 130, 180, 0.8) 0%, rgba(70, 130, 180, 0.6) 100%);
+            border: 1px solid rgba(70, 130, 180, 0.5);
+            transition: all 0.3s ease;
+        }
+        .btn-action:hover {
+            background: linear-gradient(135deg, rgba(70, 130, 180, 1) 0%, rgba(70, 130, 180, 0.8) 100%);
+            box-shadow: 0 0 15px rgba(70, 130, 180, 0.4);
+        }
+        
+        .btn-danger {
+            background: linear-gradient(135deg, rgba(180, 50, 50, 0.8) 0%, rgba(180, 50, 50, 0.6) 100%);
+            border: 1px solid rgba(180, 50, 50, 0.5);
+        }
+        .btn-danger:hover {
+            background: linear-gradient(135deg, rgba(180, 50, 50, 1) 0%, rgba(180, 50, 50, 0.8) 100%);
+            box-shadow: 0 0 15px rgba(180, 50, 50, 0.4);
+        }
+        
+        /* 装饰性元素 */
+        .corner-decoration {
+            position: absolute;
+            width: 20px;
+            height: 20px;
+            border: 2px solid rgba(212, 175, 55, 0.4);
+        }
+        .corner-tl { top: -1px; left: -1px; border-right: none; border-bottom: none; }
+        .corner-tr { top: -1px; right: -1px; border-left: none; border-bottom: none; }
+        .corner-bl { bottom: -1px; left: -1px; border-right: none; border-top: none; }
+        .corner-br { bottom: -1px; right: -1px; border-left: none; border-top: none; }
+        
+        /* 侧边栏滚动 */
+        .sidebar-scroll {
+            overflow-y: auto;
+            scrollbar-width: thin;
+            scrollbar-color: rgba(212, 175, 55, 0.2) transparent;
+        }
+        .sidebar-scroll::-webkit-scrollbar { width: 4px; }
+        .sidebar-scroll::-webkit-scrollbar-thumb { 
+            background: rgba(212, 175, 55, 0.2);
+            border-radius: 2px;
+        }
     </style>
 </head>
-<body class="bg-gray-900 text-gray-100 min-h-screen">
+<body class="ink-bg text-gray-100 min-h-screen">
     <div id="app" class="flex flex-col h-screen">
         <!-- 顶部导航 -->
-        <header class="bg-gray-800 border-b border-amber-600/30 px-4 py-2 flex items-center justify-between">
-            <a href="/dashboard/index.html" class="text-gray-400 hover:text-amber-400 text-sm">← 返回</a>
-            <h1 class="title-font text-xl text-amber-400">⚔️ 剑之心 - 战斗</h1>
-            <div class="flex items-center gap-3">
-                <a href="/dashboard/story.html" class="text-gray-400 hover:text-purple-400 text-sm">📜 剧情</a>
-                <span v-if="gamePhase === 'battle'" class="text-sm text-gray-400">第 {{ roundNum }} 回合</span>
+        <header class="ancient-border px-6 py-3 flex items-center justify-between flex-shrink-0">
+            <a href="/dashboard/index.html" class="text-gray-400 hover:text-amber-400 transition-colors">
+                ← 返回
+            </a>
+            <h1 class="title-font text-2xl text-amber-400 tracking-wider">
+                ⚔ 剑之心 · 对决 ⚔
+            </h1>
+            <div v-if="gamePhase === 'battle'" class="text-sm">
+                <span class="text-gray-500">第</span>
+                <span class="calligraphy text-xl text-amber-400 mx-1">{{ roundNum }}</span>
+                <span class="text-gray-500">回合</span>
             </div>
         </header>
 
         <!-- 角色选择界面 -->
         <div v-if="gamePhase === 'select'" class="flex-1 flex items-center justify-center p-8">
-            <div class="max-w-2xl w-full bg-gray-800 rounded-xl p-8 border border-gray-700">
-                <h2 class="title-font text-3xl text-amber-400 text-center mb-8">选择对战角色</h2>
+            <div class="scroll-panel p-8 w-full max-w-2xl relative">
+                <div class="corner-decoration corner-tl"></div>
+                <div class="corner-decoration corner-tr"></div>
+                <div class="corner-decoration corner-bl"></div>
+                <div class="corner-decoration corner-br"></div>
+                
+                <h2 class="title-font text-3xl text-amber-400 text-center mb-8">选择对决双方</h2>
                 
                 <div class="grid grid-cols-2 gap-8 mb-8">
-                    <div>
-                        <label class="block text-sm text-gray-400 mb-2">你的角色</label>
-                        <select v-model="selectedPlayerId" 
-                            class="w-full px-4 py-3 bg-gray-700 border border-blue-500/50 rounded-lg">
+                    <!-- 玩家选择 -->
+                    <div class="ancient-border p-4 rounded">
+                        <label class="block text-sm text-sky-400 mb-3 font-bold">我方</label>
+                        <select v-model="selectedPlayerId"
+                            class="w-full px-4 py-3 bg-gray-900/80 border border-sky-500/30 rounded text-gray-100 focus:border-sky-400 focus:outline-none">
                             <option v-for="(char, id) in characters" :key="id" :value="id">
                                 {{ char.name }} - {{ char.title }}
                             </option>
                         </select>
-                        <div v-if="selectedPlayerChar" class="mt-4 text-sm text-gray-400">
-                            <div>血: {{ selectedPlayerChar.resources?.xue_max }} | 气: {{ selectedPlayerChar.resources?.qi_max }} | 变: {{ selectedPlayerChar.resources?.bian_max }}</div>
-                            <div>身: {{ selectedPlayerChar.attributes?.shen }} (影响先手)</div>
+                        <div v-if="selectedPlayerChar" class="mt-4 text-sm text-gray-400 space-y-1">
+                            <div>血: <span class="text-red-400">{{ selectedPlayerChar.resources?.xue_max }}</span> | 气: <span class="text-purple-400">{{ selectedPlayerChar.resources?.qi_max }}</span> | 变: <span class="text-cyan-400">{{ selectedPlayerChar.resources?.bian_max }}</span></div>
+                            <div>身: <span class="text-amber-400">{{ selectedPlayerChar.attributes?.shen }}</span> (影响先手)</div>
                         </div>
                     </div>
-                    <div>
-                        <label class="block text-sm text-gray-400 mb-2">对手</label>
+                    
+                    <!-- 敌人选择 -->
+                    <div class="ancient-border p-4 rounded">
+                        <label class="block text-sm text-red-400 mb-3 font-bold">敌方</label>
                         <select v-model="selectedEnemyId"
-                            class="w-full px-4 py-3 bg-gray-700 border border-red-500/50 rounded-lg">
+                            class="w-full px-4 py-3 bg-gray-900/80 border border-red-500/30 rounded text-gray-100 focus:border-red-400 focus:outline-none">
                             <option v-for="(char, id) in characters" :key="id" :value="id">
                                 {{ char.name }} - {{ char.title }}
                             </option>
                         </select>
-                        <div v-if="selectedEnemyChar" class="mt-4 text-sm text-gray-400">
-                            <div>血: {{ selectedEnemyChar.resources?.xue_max }} | 气: {{ selectedEnemyChar.resources?.qi_max }} | 变: {{ selectedEnemyChar.resources?.bian_max }}</div>
-                            <div>身: {{ selectedEnemyChar.attributes?.shen }} (影响先手)</div>
+                        <div v-if="selectedEnemyChar" class="mt-4 text-sm text-gray-400 space-y-1">
+                            <div>血: <span class="text-red-400">{{ selectedEnemyChar.resources?.xue_max }}</span> | 气: <span class="text-purple-400">{{ selectedEnemyChar.resources?.qi_max }}</span> | 变: <span class="text-cyan-400">{{ selectedEnemyChar.resources?.bian_max }}</span></div>
+                            <div>身: <span class="text-amber-400">{{ selectedEnemyChar.attributes?.shen }}</span> (影响先手)</div>
                         </div>
                     </div>
                 </div>
                 
                 <div class="text-center">
-                    <button @click="startBattle" 
-                        class="px-8 py-3 bg-amber-600 hover:bg-amber-500 rounded-lg text-xl font-bold">
-                        ⚔️ 开始战斗
+                    <button @click="startBattle" class="btn-gold px-10 py-4 rounded-lg text-xl">
+                        ⚔ 开始对决
                     </button>
                 </div>
             </div>
@@ -135,309 +376,156 @@
 
         <!-- 战斗界面 -->
         <div v-else-if="gamePhase === 'battle'" class="flex-1 flex flex-col overflow-hidden">
-            <!-- 状态栏 -->
-            <div class="bg-gray-800/90 p-3 border-b border-gray-700">
-                <div class="grid grid-cols-3 gap-4 max-w-5xl mx-auto">
+            <!-- 状态栏 - 紧凑版 -->
+            <div class="ancient-border px-4 py-2 flex-shrink-0">
+                <div class="grid grid-cols-3 gap-4 max-w-6xl mx-auto">
                     <!-- 玩家状态 -->
-                    <div class="bg-gray-900/50 rounded-lg p-3 border-2 transition-all"
-                         :class="currentActor === 'player' ? 'actor-highlight-player' : 'border-blue-500/30'">
+                    <div class="scroll-panel p-3 transition-all duration-300"
+                         :class="currentActor === 'player' ? 'actor-highlight-player' : ''">
                         <div class="flex items-center justify-between mb-2">
-                            <span class="font-bold text-blue-400">{{ player?.name }}</span>
+                            <span class="font-bold text-sky-400">{{ player?.name }}</span>
                             <div class="flex items-center gap-2">
                                 <span v-if="currentActor === 'player'" 
-                                    class="text-xs px-2 py-1 bg-blue-500 rounded turn-active">🎯 你的回合</span>
+                                    class="text-xs px-2 py-0.5 bg-sky-500/80 rounded turn-active">🎯 你的回合</span>
                                 <span v-else-if="playerState?.confirmed" 
-                                    class="text-xs px-2 py-1 bg-green-600 rounded">✓ 已确定</span>
-                                <span v-else
-                                    class="text-xs px-2 py-1 bg-gray-600 rounded">等待中</span>
-                                <span class="text-xs text-gray-400">先机: {{ playerState?.initiative || 0 }}</span>
+                                    class="text-xs px-2 py-0.5 bg-green-600/80 rounded">✓ 已锁定</span>
+                                <span v-else class="text-xs px-2 py-0.5 bg-gray-600/80 rounded">等待中</span>
                             </div>
                         </div>
-                        <div class="mb-1">
-                            <div class="flex justify-between text-xs mb-0.5">
-                                <span>血</span>
-                                <span>{{ playerState?.xue }} / {{ playerState?.xue_max }}</span>
+                        <!-- 资源条 -->
+                        <div class="space-y-1.5">
+                            <div class="flex items-center gap-2">
+                                <span class="text-red-300 text-xs w-4">血</span>
+                                <div class="resource-track h-2.5 flex-1">
+                                    <div class="resource-bar resource-bar-xue h-full" :style="{width: percent(playerState?.xue, playerState?.xue_max)}"></div>
+                                </div>
+                                <span class="text-xs text-gray-400 w-16 text-right">{{ playerState?.xue }}/{{ playerState?.xue_max }}</span>
                             </div>
-                            <div class="h-3 bg-gray-700 rounded overflow-hidden">
-                                <div class="resource-bar h-full bg-gradient-to-r from-red-700 to-red-500"
-                                    :style="{width: percent(playerState?.xue, playerState?.xue_max) + '%'}"></div>
+                            <div class="flex items-center gap-2">
+                                <span class="text-purple-300 text-xs w-4">气</span>
+                                <div class="resource-track h-2.5 flex-1">
+                                    <div class="resource-bar resource-bar-qi h-full" :style="{width: percent(playerState?.qi, playerState?.qi_max)}"></div>
+                                </div>
+                                <span class="text-xs text-gray-400 w-16 text-right">{{ playerState?.qi }}/{{ playerState?.qi_max }}</span>
                             </div>
-                        </div>
-                        <div class="mb-1">
-                            <div class="flex justify-between text-xs mb-0.5">
-                                <span>气</span>
-                                <span>{{ playerState?.qi }} / {{ playerState?.qi_max }}</span>
-                            </div>
-                            <div class="h-2 bg-gray-700 rounded overflow-hidden">
-                                <div class="resource-bar h-full bg-gradient-to-r from-purple-700 to-purple-500"
-                                    :style="{width: percent(playerState?.qi, playerState?.qi_max) + '%'}"></div>
-                            </div>
-                        </div>
-                        <div>
-                            <div class="flex justify-between text-xs mb-0.5">
-                                <span>变</span>
-                                <span>{{ playerState?.bian?.toFixed(1) }} / {{ playerState?.bian_max }}</span>
-                            </div>
-                            <div class="h-2 bg-gray-700 rounded overflow-hidden">
-                                <div class="resource-bar h-full bg-gradient-to-r from-cyan-700 to-cyan-500"
-                                    :style="{width: percent(playerState?.bian, playerState?.bian_max) + '%'}"></div>
+                            <div class="flex items-center gap-2">
+                                <span class="text-cyan-300 text-xs w-4">变</span>
+                                <div class="resource-track h-2.5 flex-1">
+                                    <div class="resource-bar resource-bar-bian h-full" :style="{width: percent(playerState?.bian, playerState?.bian_max)}"></div>
+                                </div>
+                                <span class="text-xs text-gray-400 w-16 text-right">{{ playerState?.bian?.toFixed(1) }}/{{ playerState?.bian_max }}</span>
                             </div>
                         </div>
+                        <div class="mt-1 text-xs text-gray-500">先机: <span class="text-amber-400">{{ playerState?.initiative || 0 }}</span></div>
                     </div>
                     
-                    <!-- 中间:当前行动 -->
-                    <div class="flex flex-col items-center justify-center">
-                        <div class="text-center text-xs">
-                            <div class="text-amber-400">当前行动</div>
-                            <div class="text-lg font-bold" :class="currentActor === 'player' ? 'text-blue-400' : 'text-red-400'">
-                                {{ currentActor === 'player' ? playerState?.name : enemyState?.name }}
-                            </div>
+                    <!-- 中间对决信息 -->
+                    <div class="scroll-panel p-3 flex flex-col items-center justify-center">
+                        <div class="calligraphy text-3xl text-amber-400 mb-1">VS</div>
+                        <div class="text-xs text-gray-400">
+                            <span :class="playerState?.confirmed ? 'text-green-400' : 'text-gray-500'">
+                                {{ playerState?.confirmed ? '✓ 已锁定' : '○ 等待' }}
+                            </span>
+                            <span class="mx-2 text-gray-600">|</span>
+                            <span :class="enemyState?.confirmed ? 'text-green-400' : 'text-gray-500'">
+                                {{ enemyState?.confirmed ? '✓ 已锁定' : '○ 等待' }}
+                            </span>
                         </div>
                     </div>
                     
                     <!-- 敌人状态 -->
-                    <div class="bg-gray-900/50 rounded-lg p-3 border-2 transition-all"
-                         :class="currentActor === 'enemy' ? 'actor-highlight-enemy' : 'border-red-500/30'">
+                    <div class="scroll-panel p-3 transition-all duration-300"
+                         :class="currentActor === 'enemy' ? 'actor-highlight-enemy' : ''">
                         <div class="flex items-center justify-between mb-2">
                             <span class="font-bold text-red-400">{{ enemy?.name }}</span>
                             <div class="flex items-center gap-2">
                                 <span v-if="currentActor === 'enemy'" 
-                                    class="text-xs px-2 py-1 bg-red-500 rounded turn-active">🎯 敌人回合</span>
+                                    class="text-xs px-2 py-0.5 bg-red-500/80 rounded turn-active">⚔ 敌人回合</span>
                                 <span v-else-if="enemyState?.confirmed" 
-                                    class="text-xs px-2 py-1 bg-green-600 rounded">✓ 已确定</span>
-                                <span v-else
-                                    class="text-xs px-2 py-1 bg-gray-600 rounded">等待中</span>
-                                <span class="text-xs text-gray-400">先机: {{ enemyState?.initiative || 0 }}</span>
+                                    class="text-xs px-2 py-0.5 bg-green-600/80 rounded">✓ 已锁定</span>
+                                <span v-else class="text-xs px-2 py-0.5 bg-gray-600/80 rounded">等待中</span>
                             </div>
                         </div>
-                        <div class="mb-1">
-                            <div class="flex justify-between text-xs mb-0.5">
-                                <span>血</span>
-                                <span>{{ enemyState?.xue }} / {{ enemyState?.xue_max }}</span>
+                        <!-- 资源条 -->
+                        <div class="space-y-1.5">
+                            <div class="flex items-center gap-2">
+                                <span class="text-red-300 text-xs w-4">血</span>
+                                <div class="resource-track h-2.5 flex-1">
+                                    <div class="resource-bar resource-bar-xue h-full" :style="{width: percent(enemyState?.xue, enemyState?.xue_max)}"></div>
+                                </div>
+                                <span class="text-xs text-gray-400 w-16 text-right">{{ enemyState?.xue }}/{{ enemyState?.xue_max }}</span>
                             </div>
-                            <div class="h-3 bg-gray-700 rounded overflow-hidden">
-                                <div class="resource-bar h-full bg-gradient-to-r from-red-700 to-red-500"
-                                    :style="{width: percent(enemyState?.xue, enemyState?.xue_max) + '%'}"></div>
+                            <div class="flex items-center gap-2">
+                                <span class="text-purple-300 text-xs w-4">气</span>
+                                <div class="resource-track h-2.5 flex-1">
+                                    <div class="resource-bar resource-bar-qi h-full" :style="{width: percent(enemyState?.qi, enemyState?.qi_max)}"></div>
+                                </div>
+                                <span class="text-xs text-gray-400 w-16 text-right">{{ enemyState?.qi }}/{{ enemyState?.qi_max }}</span>
                             </div>
-                        </div>
-                        <div class="mb-1">
-                            <div class="flex justify-between text-xs mb-0.5">
-                                <span>气</span>
-                                <span>{{ enemyState?.qi }} / {{ enemyState?.qi_max }}</span>
-                            </div>
-                            <div class="h-2 bg-gray-700 rounded overflow-hidden">
-                                <div class="resource-bar h-full bg-gradient-to-r from-purple-700 to-purple-500"
-                                    :style="{width: percent(enemyState?.qi, enemyState?.qi_max) + '%'}"></div>
-                            </div>
-                        </div>
-                        <div>
-                            <div class="flex justify-between text-xs mb-0.5">
-                                <span>变</span>
-                                <span>{{ enemyState?.bian?.toFixed(1) }} / {{ enemyState?.bian_max }}</span>
-                            </div>
-                            <div class="h-2 bg-gray-700 rounded overflow-hidden">
-                                <div class="resource-bar h-full bg-gradient-to-r from-cyan-700 to-cyan-500"
-                                    :style="{width: percent(enemyState?.bian, enemyState?.bian_max) + '%'}"></div>
+                            <div class="flex items-center gap-2">
+                                <span class="text-cyan-300 text-xs w-4">变</span>
+                                <div class="resource-track h-2.5 flex-1">
+                                    <div class="resource-bar resource-bar-bian h-full" :style="{width: percent(enemyState?.bian, enemyState?.bian_max)}"></div>
+                                </div>
+                                <span class="text-xs text-gray-400 w-16 text-right">{{ enemyState?.bian?.toFixed(1) }}/{{ enemyState?.bian_max }}</span>
                             </div>
                         </div>
+                        <div class="mt-1 text-xs text-gray-500">先机: <span class="text-amber-400">{{ enemyState?.initiative || 0 }}</span></div>
                     </div>
                 </div>
             </div>
 
-            <!-- ✨ 属性面板 -->
-            <div class="bg-gray-800/90 border-b border-gray-700 p-3">
-                <div class="max-w-6xl mx-auto grid grid-cols-2 gap-4">
+            <!-- 属性与心理面板 - 紧凑版 -->
+            <div class="ancient-border px-3 py-2 flex-shrink-0">
+                <div class="max-w-6xl mx-auto grid grid-cols-2 gap-3">
                     <!-- 玩家属性 -->
-                    <div class="bg-gray-900/50 rounded-lg p-3 border border-blue-500/30">
-                        <h3 class="text-sm font-bold text-blue-400 mb-2">📊 {{ playerState?.name }} 的属性</h3>
-                        <div v-if="playerBreakdown" class="grid grid-cols-3 gap-2 text-xs">
-                            <div v-for="(data, attr) in playerBreakdown" :key="attr" class="bg-gray-800/50 rounded p-2">
-                                <div class="text-gray-400 mb-1">{{ getAttrName(attr) }}</div>
-                                <div class="space-y-0.5">
-                                    <div class="flex justify-between">
-                                        <span class="text-gray-500">基础:</span>
-                                        <span class="text-gray-300">{{ data.base }}</span>
-                                    </div>
-                                    <div v-if="data.buff !== 0" class="flex justify-between">
-                                        <span class="text-gray-500">Buff:</span>
-                                        <span :class="data.buff > 0 ? 'text-green-400' : 'text-red-400'">
-                                            {{ data.buff > 0 ? '+' : '' }}{{ data.buff }}
-                                        </span>
-                                    </div>
-                                    <div v-if="data.momentum !== 0" class="flex justify-between">
-                                        <span class="text-gray-500">势心:</span>
-                                        <span :class="data.momentum > 0 ? 'text-purple-400' : 'text-orange-400'">
-                                            {{ data.momentum > 0 ? '+' : '' }}{{ data.momentum }}
-                                        </span>
-                                    </div>
-                                    <div class="flex justify-between border-t border-gray-700 pt-0.5 mt-0.5">
-                                        <span class="text-amber-400 font-bold">实际:</span>
-                                        <span class="text-amber-400 font-bold">{{ data.final }}</span>
-                                    </div>
+                    <div class="scroll-panel p-2">
+                        <div class="flex items-center justify-between mb-2">
+                            <h3 class="text-xs font-bold text-sky-400">📊 {{ playerState?.name }} 属性</h3>
+                            <div v-if="playerState?.momentum_state" class="flex items-center gap-2">
+                                <span class="text-xs px-2 py-0.5 rounded" :class="getMomentumStatusClass(playerState.momentum_state.status)">
+                                    {{ playerState.momentum_state.status }}
+                                </span>
+                                <span class="text-xs text-gray-400">
+                                    势:<span :class="getMomentumValueClass(playerState.momentum_state.raw_momentum)">{{ playerState.momentum_state.raw_momentum?.toFixed(2) }}</span>
+                                    →×<span class="text-amber-400">{{ playerState.momentum_state.final_modifier?.toFixed(2) }}</span>
+                                </span>
+                            </div>
+                        </div>
+                        <div v-if="playerBreakdown" class="grid grid-cols-6 gap-1 text-xs">
+                            <div v-for="(data, attr) in playerBreakdown" :key="attr" class="bg-black/30 rounded p-1.5 text-center">
+                                <div class="text-gray-500 text-xs">{{ getAttrName(attr) }}</div>
+                                <div class="text-amber-400 font-bold">{{ data.final }}</div>
+                                <div v-if="data.buff !== 0 || data.momentum !== 0" class="text-xs">
+                                    <span v-if="data.buff !== 0" :class="data.buff > 0 ? 'text-green-400' : 'text-red-400'">{{ data.buff > 0 ? '+' : '' }}{{ data.buff }}</span>
+                                    <span v-if="data.momentum !== 0" :class="data.momentum > 0 ? 'text-purple-400' : 'text-orange-400'" class="ml-1">{{ data.momentum > 0 ? '+' : '' }}{{ data.momentum }}</span>
                                 </div>
                             </div>
                         </div>
                     </div>
                     
                     <!-- 敌人属性 -->
-                    <div class="bg-gray-900/50 rounded-lg p-3 border border-red-500/30">
-                        <h3 class="text-sm font-bold text-red-400 mb-2">📊 {{ enemyState?.name }} 的属性</h3>
-                        <div v-if="enemyBreakdown" class="grid grid-cols-3 gap-2 text-xs">
-                            <div v-for="(data, attr) in enemyBreakdown" :key="attr" class="bg-gray-800/50 rounded p-2">
-                                <div class="text-gray-400 mb-1">{{ getAttrName(attr) }}</div>
-                                <div class="space-y-0.5">
-                                    <div class="flex justify-between">
-                                        <span class="text-gray-500">基础:</span>
-                                        <span class="text-gray-300">{{ data.base }}</span>
-                                    </div>
-                                    <div v-if="data.buff !== 0" class="flex justify-between">
-                                        <span class="text-gray-500">Buff:</span>
-                                        <span :class="data.buff > 0 ? 'text-green-400' : 'text-red-400'">
-                                            {{ data.buff > 0 ? '+' : '' }}{{ data.buff }}
-                                        </span>
-                                    </div>
-                                    <div v-if="data.momentum !== 0" class="flex justify-between">
-                                        <span class="text-gray-500">势心:</span>
-                                        <span :class="data.momentum > 0 ? 'text-purple-400' : 'text-orange-400'">
-                                            {{ data.momentum > 0 ? '+' : '' }}{{ data.momentum }}
-                                        </span>
-                                    </div>
-                                    <div class="flex justify-between border-t border-gray-700 pt-0.5 mt-0.5">
-                                        <span class="text-amber-400 font-bold">实际:</span>
-                                        <span class="text-amber-400 font-bold">{{ data.final }}</span>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- ✨ 心理活动面板 -->
-            <div class="bg-gray-800/90 border-b border-gray-700 p-3">
-                <div class="max-w-6xl mx-auto grid grid-cols-2 gap-4">
-                    <!-- 玩家心理活动 -->
-                    <div class="bg-gray-900/50 rounded-lg p-3 border border-blue-500/30">
+                    <div class="scroll-panel p-2">
                         <div class="flex items-center justify-between mb-2">
-                            <h3 class="text-sm font-bold text-blue-400">💭 {{ playerState?.name }} 的心理活动</h3>
-                            <span v-if="playerState?.momentum_state" 
-                                class="text-xs px-2 py-1 rounded"
-                                :class="getMomentumStatusClass(playerState.momentum_state)">
-                                {{ playerState.momentum_state.status }}
-                            </span>
-                        </div>
-                        
-                        <div v-if="playerState?.observation" class="mb-2 text-xs">
-                            <div class="text-gray-400 mb-1">🔍 观察敌人:</div>
-                            <div class="pl-3 space-y-1">
-                                <div>
-                                    真实战力: <span class="text-gray-300">{{ playerState.observation.true_power }}</span>
-                                </div>
-                                <div>
-                                    观察战力: <span class="text-amber-400">{{ playerState.observation.observed_power }}</span>
-                                    <span v-if="playerState.observation.observed_power > playerState.observation.true_power * 1.1"
-                                        class="text-red-400 ml-1">⚠️ 你高估了对手!</span>
-                                    <span v-else-if="playerState.observation.observed_power < playerState.observation.true_power * 0.9"
-                                        class="text-green-400 ml-1">✓ 对手实际更强!</span>
-                                </div>
-                                <div class="text-gray-500">
-                                    误差率: {{ (playerState.observation.error_rate * 100).toFixed(1) }}%
-                                </div>
+                            <h3 class="text-xs font-bold text-red-400">📊 {{ enemyState?.name }} 属性</h3>
+                            <div v-if="enemyState?.momentum_state" class="flex items-center gap-2">
+                                <span class="text-xs px-2 py-0.5 rounded" :class="getMomentumStatusClass(enemyState.momentum_state.status)">
+                                    {{ enemyState.momentum_state.status }}
+                                </span>
+                                <span class="text-xs text-gray-400">
+                                    势:<span :class="getMomentumValueClass(enemyState.momentum_state.raw_momentum)">{{ enemyState.momentum_state.raw_momentum?.toFixed(2) }}</span>
+                                    →×<span class="text-amber-400">{{ enemyState.momentum_state.final_modifier?.toFixed(2) }}</span>
+                                </span>
                             </div>
                         </div>
-                        
-                        <div v-if="playerState?.momentum_state" class="text-xs">
-                            <div class="text-gray-400 mb-1">⚔️ 势态分析:</div>
-                            <div class="pl-3 space-y-1">
-                                <div>
-                                    原始势: 
-                                    <span :class="getMomentumValueClass(playerState.momentum_state.raw_momentum)">
-                                        {{ playerState.momentum_state.raw_momentum.toFixed(3) }}
-                                    </span>
-                                    <span v-if="Math.abs(playerState.momentum_state.raw_momentum) > 0.5" class="ml-1">
-                                        {{ playerState.momentum_state.raw_momentum > 0 ? '(大优势)' : '(大劣势)' }}
-                                    </span>
+                        <div v-if="enemyBreakdown" class="grid grid-cols-6 gap-1 text-xs">
+                            <div v-for="(data, attr) in enemyBreakdown" :key="attr" class="bg-black/30 rounded p-1.5 text-center">
+                                <div class="text-gray-500 text-xs">{{ getAttrName(attr) }}</div>
+                                <div class="text-amber-400 font-bold">{{ data.final }}</div>
+                                <div v-if="data.buff !== 0 || data.momentum !== 0" class="text-xs">
+                                    <span v-if="data.buff !== 0" :class="data.buff > 0 ? 'text-green-400' : 'text-red-400'">{{ data.buff > 0 ? '+' : '' }}{{ data.buff }}</span>
+                                    <span v-if="data.momentum !== 0" :class="data.momentum > 0 ? 'text-purple-400' : 'text-orange-400'" class="ml-1">{{ data.momentum > 0 ? '+' : '' }}{{ data.momentum }}</span>
                                 </div>
-                                <div>
-                                    心志判定: <span class="text-amber-400">{{ playerState.momentum_state.xin_effect }}</span>
-                                </div>
-                                <div>
-                                    修正系数: 
-                                    <span :class="playerState.momentum_state.final_modifier > 0 ? 'text-green-400' : 'text-red-400'">
-                                        {{ (playerState.momentum_state.final_modifier * 100).toFixed(1) }}%
-                                    </span>
-                                </div>
-                            </div>
-                        </div>
-                        
-                        <div v-if="playerState?.momentum_state" class="mt-2 text-xs">
-                            <div v-if="playerState.momentum_state.status.includes('顿悟')" 
-                                class="px-2 py-1 bg-purple-900/50 border border-purple-500 rounded text-purple-300">
-                                ✨ 逆境激发潜能! 属性不降反升!
-                            </div>
-                            <div v-else-if="playerState.momentum_state.status.includes('恐慌')" 
-                                class="px-2 py-1 bg-red-900/50 border border-red-500 rounded text-red-300">
-                                💔 心理压力过大! 属性严重下降!
-                            </div>
-                        </div>
-                    </div>
-                    
-                    <!-- 敌人心理活动 -->
-                    <div class="bg-gray-900/50 rounded-lg p-3 border border-red-500/30">
-                        <div class="flex items-center justify-between mb-2">
-                            <h3 class="text-sm font-bold text-red-400">💭 {{ enemyState?.name }} 的心理活动</h3>
-                            <span v-if="enemyState?.momentum_state" 
-                                class="text-xs px-2 py-1 rounded"
-                                :class="getMomentumStatusClass(enemyState.momentum_state)">
-                                {{ enemyState.momentum_state.status }}
-                            </span>
-                        </div>
-                        
-                        <div v-if="enemyState?.observation" class="mb-2 text-xs">
-                            <div class="text-gray-400 mb-1">🔍 观察你:</div>
-                            <div class="pl-3 space-y-1">
-                                <div>
-                                    你的真实战力: <span class="text-gray-300">{{ enemyState.observation.true_power }}</span>
-                                </div>
-                                <div>
-                                    敌人眼中你: <span class="text-amber-400">{{ enemyState.observation.observed_power }}</span>
-                                    <span v-if="enemyState.observation.observed_power < enemyState.observation.true_power * 0.9"
-                                        class="text-green-400 ml-1">✓ 你成功隐藏了实力!</span>
-                                    <span v-else-if="enemyState.observation.observed_power > enemyState.observation.true_power * 1.1"
-                                        class="text-red-400 ml-1">⚠️ 对手高估了你!</span>
-                                </div>
-                            </div>
-                        </div>
-                        
-                        <div v-if="enemyState?.momentum_state" class="text-xs">
-                            <div class="text-gray-400 mb-1">⚔️ 势态分析:</div>
-                            <div class="pl-3 space-y-1">
-                                <div>
-                                    原始势: 
-                                    <span :class="getMomentumValueClass(enemyState.momentum_state.raw_momentum)">
-                                        {{ enemyState.momentum_state.raw_momentum.toFixed(3) }}
-                                    </span>
-                                </div>
-                                <div>
-                                    心志判定: <span class="text-amber-400">{{ enemyState.momentum_state.xin_effect }}</span>
-                                </div>
-                                <div>
-                                    修正系数: 
-                                    <span :class="enemyState.momentum_state.final_modifier > 0 ? 'text-green-400' : 'text-red-400'">
-                                        {{ (enemyState.momentum_state.final_modifier * 100).toFixed(1) }}%
-                                    </span>
-                                </div>
-                            </div>
-                        </div>
-                        
-                        <div v-if="enemyState?.momentum_state" class="mt-2 text-xs">
-                            <div v-if="enemyState.momentum_state.status.includes('顿悟')" 
-                                class="px-2 py-1 bg-purple-900/50 border border-purple-500 rounded text-purple-300">
-                                ⚠️ 敌人在逆境中爆发!
-                            </div>
-                            <div v-else-if="enemyState.momentum_state.status.includes('恐慌')" 
-                                class="px-2 py-1 bg-green-900/50 border border-green-500 rounded text-green-300">
-                                ✓ 敌人陷入恐慌!
                             </div>
                         </div>
                     </div>
@@ -445,46 +533,46 @@
             </div>
 
             <!-- 主战斗区 -->
-            <div class="flex-1 flex overflow-hidden">
+            <div class="flex-1 flex overflow-hidden min-h-0">
                 <!-- 左侧:玩家已选招式 -->
-                <div class="w-56 bg-gray-800/50 border-r border-gray-700 p-3 overflow-y-auto">
-                    <h3 class="text-sm font-bold text-blue-400 mb-2">我方招式</h3>
-                    <div class="space-y-2">
+                <div class="w-72 ancient-border p-4 sidebar-scroll flex-shrink-0">
+                    <h3 class="text-base font-bold text-sky-400 mb-4 pb-2 border-b border-sky-500/30">我方招式</h3>
+                    <div class="space-y-4">
                         <div v-for="(move, idx) in playerState?.selected_moves" :key="idx"
-                            class="move-slot filled p-2 rounded border border-blue-500/30">
-                            <div class="flex items-center gap-2">
-                                <span :class="typeColor(move.skill_type)">●</span>
-                                <span class="font-bold text-sm">{{ move.skill_name }}</span>
+                            class="move-slot filled rounded-lg ink-spread">
+                            <div class="flex items-center gap-3 mb-2">
+                                <span :class="typeColor(move.skill_type)" class="text-xl">●</span>
+                                <span class="move-name">{{ move.skill_name }}</span>
                             </div>
-                            <div class="text-xs text-gray-400 mt-1">
-                                变 -{{ move.cost_bian }} | 气 -{{ move.cost_qi }}
+                            <div class="move-cost text-gray-400 flex gap-4 pl-8">
+                                <span>变 <span class="text-cyan-400 font-bold">-{{ move.cost_bian }}</span></span>
+                                <span>气 <span class="text-purple-400 font-bold">-{{ move.cost_qi }}</span></span>
                             </div>
                         </div>
                         <div v-if="!playerState?.selected_moves?.length" 
-                            class="move-slot border border-dashed border-gray-600 rounded flex items-center justify-center text-gray-500 text-sm">
+                            class="move-slot flex items-center justify-center text-gray-500">
                             等待选招...
                         </div>
                     </div>
                     
                     <div v-if="currentActor === 'player' && playerState?.bian > 0 && playerState?.selected_moves?.length" 
-                        class="mt-3 p-2 bg-cyan-900/30 rounded border border-cyan-500/30 text-xs">
-                        <div class="text-cyan-400">剩余变值: {{ playerState?.bian?.toFixed(1) }}</div>
-                        <div class="text-gray-400">确定后将加成最后一招 +{{ Math.round(playerState?.bian * 5) }}%</div>
+                        class="mt-4 p-3 bg-cyan-900/20 rounded border border-cyan-500/30 text-xs">
+                        <div class="text-cyan-400 font-bold">剩余变值: {{ playerState?.bian?.toFixed(1) }}</div>
+                        <div class="text-gray-400 mt-1">确定后将加成最后一招 +{{ Math.round(playerState?.bian * 5) }}%</div>
                     </div>
                     
-                    <div v-if="currentActor === 'player' && !playerState?.confirmed && playerState?.selected_moves?.length" class="mt-3">
-                        <button @click="confirmMoves('player')" 
-                            class="w-full py-2 bg-blue-600 hover:bg-blue-500 rounded font-bold text-sm">
+                    <div v-if="currentActor === 'player' && !playerState?.confirmed && playerState?.selected_moves?.length" class="mt-4">
+                        <button @click="confirmMoves('player')" class="w-full py-3 btn-action rounded font-bold">
                             ✓ 确定出招
                         </button>
                     </div>
                 </div>
                 
                 <!-- 中间:战斗日志 -->
-                <div class="flex-1 flex flex-col bg-gray-900/30 overflow-hidden">
-                    <div ref="logContainer" class="combat-log flex-1 p-4 overflow-y-auto">
+                <div class="flex-1 flex flex-col ancient-border overflow-hidden">
+                    <div ref="logContainer" class="combat-log flex-1 p-4">
                         <div v-for="(log, idx) in combatLogs" :key="idx"
-                            class="mb-2 p-2 rounded-lg text-sm" :class="getLogStyle(log)">
+                            class="mb-3 p-3 rounded-lg text-sm ink-spread" :class="getLogStyle(log)">
                             <div class="flex items-center gap-2 mb-1">
                                 <span class="text-xs px-2 py-0.5 rounded" :class="getPhaseStyle(log.phase)">
                                     {{ getPhaseName(log.phase) }}
@@ -492,34 +580,35 @@
                                 <span class="font-bold">{{ log.actor }}</span>
                             </div>
                             <div class="text-gray-300">{{ log.action }}</div>
-                            <div v-if="log.details && Object.keys(log.details).length" class="mt-1 text-xs text-gray-500">
-                                <span v-for="(v, k) in log.details" :key="k" class="mr-3">
+                            <div v-if="log.details && Object.keys(log.details).length" class="mt-2 text-xs text-gray-500">
+                                <span v-for="(v, k) in log.details" :key="k" class="mr-4">
                                     {{ k }}: <span class="text-amber-400">{{ formatValue(v) }}</span>
                                 </span>
                             </div>
                         </div>
                     </div>
                     
-                    <div v-if="battleEnd" class="p-6 text-center bg-gray-800/80">
-                        <div class="title-font text-4xl mb-4"
+                    <!-- 战斗结束 -->
+                    <div v-if="battleEnd" class="p-8 text-center bg-black/50">
+                        <div class="calligraphy text-5xl mb-6"
                             :class="winner === playerState?.name ? 'text-amber-400' : 'text-red-500'">
-                            {{ winner === playerState?.name ? '胜利!' : '败北...' }}
+                            {{ winner === playerState?.name ? '胜!' : '败...' }}
                         </div>
-                        <button @click="resetGame" class="px-6 py-2 bg-amber-600 hover:bg-amber-500 rounded font-bold">
+                        <button @click="resetGame" class="btn-gold px-8 py-3 rounded-lg text-lg">
                             再战一场
                         </button>
                     </div>
                 </div>
                 
                 <!-- 右侧:敌人招式(读招显示) -->
-                <div class="w-56 bg-gray-800/50 border-l border-gray-700 p-3 overflow-y-auto">
-                    <h3 class="text-sm font-bold text-red-400 mb-2">敌方动向</h3>
-                    <div v-if="enemyState?.selected_moves?.length" class="space-y-2">
+                <div class="w-72 ancient-border p-4 sidebar-scroll flex-shrink-0">
+                    <h3 class="text-base font-bold text-red-400 mb-4 pb-2 border-b border-red-500/30">敌方动向</h3>
+                    <div v-if="enemyState?.selected_moves?.length" class="space-y-4">
                         <div v-for="(move, idx) in enemyReadResults" :key="idx"
-                            class="p-2 rounded border border-red-500/30 bg-gray-900/50">
-                            <div class="flex items-center gap-2">
-                                <span :class="'read-level-' + move.level">●</span>
-                                <span class="text-sm">
+                            class="move-slot filled rounded-lg border-red-500/30 ink-spread" style="border-color: rgba(239,68,68,0.3);">
+                            <div class="flex items-center gap-3 mb-2">
+                                <span :class="'read-level-' + move.level" class="text-xl">●</span>
+                                <span class="move-name">
                                     <template v-if="move.level === 'A'">{{ move.visible_name }}</template>
                                     <template v-else-if="move.level === 'B' || move.level === 'C'">
                                         {{ getTypeName(move.visible_type) }}招式
@@ -527,113 +616,112 @@
                                     <template v-else>???</template>
                                 </span>
                             </div>
-                            <div v-if="move.level === 'A'" class="text-xs text-gray-400 mt-1">
+                            <div v-if="move.level === 'A'" class="text-sm text-gray-400 pl-8">
                                 {{ move.visible_description }}
                             </div>
                         </div>
                     </div>
-                    <div v-else class="text-gray-500 text-sm">
+                    <div v-else class="move-slot flex items-center justify-center text-gray-500">
                         等待敌人行动...
                     </div>
                     
-                    <div class="mt-4 text-xs text-gray-600">
-                        <div class="mb-1">读招等级说明:</div>
-                        <div><span class="read-level-A">●</span> A级: 完全看清</div>
-                        <div><span class="read-level-B">●</span> B级: 进退+效果</div>
-                        <div><span class="read-level-C">●</span> C级: 仅进退</div>
-                        <div><span class="read-level-D">●</span> D级: 未知</div>
+                    <div class="mt-6 p-3 bg-black/30 rounded text-xs text-gray-600">
+                        <div class="mb-2 text-gray-500 font-bold">读招等级说明:</div>
+                        <div class="space-y-1">
+                            <div><span class="read-level-A">●</span> A级: 完全看清</div>
+                            <div><span class="read-level-B">●</span> B级: 进退+效果</div>
+                            <div><span class="read-level-C">●</span> C级: 仅进退</div>
+                            <div><span class="read-level-D">●</span> D级: 未知</div>
+                        </div>
                     </div>
                 </div>
             </div>
 
             <!-- 底部:招式选择 -->
-            <div v-if="!battleEnd && battlePhase === 'prepare'" 
-                class="bg-gray-800 border-t border-gray-700 p-3">
-                <div class="max-w-5xl mx-auto">
+            <div v-if="!battleEnd && battlePhase === 'prepare'" class="ancient-border p-4 flex-shrink-0">
+                <div class="max-w-6xl mx-auto">
+                    <!-- 玩家回合 - 选招 -->
                     <div v-if="currentActor === 'player' && !playerState?.confirmed">
-                        <div class="flex items-center justify-between mb-2">
-                            <h3 class="text-sm font-bold text-amber-400">🎯 你的回合 - 选择一个招式</h3>
-                            <div class="text-xs text-gray-400">
+                        <div class="flex items-center justify-between mb-4">
+                            <h3 class="font-bold text-amber-400">🎯 你的回合 - 选择一个招式</h3>
+                            <div class="text-sm text-gray-400">
                                 变: <span class="text-cyan-400">{{ playerState?.bian?.toFixed(1) }}</span> |
-                                气: <span class="text-purple-400">{{ playerState?.qi }}</span> |
+                                气: <span class="text-purple-400">{{ playerState?.qi }}</span>
                                 <button @click="confirmMoves('player')" 
                                     v-if="playerState?.selected_moves?.length > 0"
-                                    class="ml-2 px-3 py-1 bg-blue-600 hover:bg-blue-500 rounded text-xs">
+                                    class="ml-4 px-4 py-2 btn-action rounded text-sm">
                                     ✓ 确定出招
                                 </button>
                             </div>
                         </div>
-                        <div class="grid grid-cols-6 gap-2">
+                        
+                        <!-- 招式卡片网格 - 改用4列，更宽敞 -->
+                        <div class="grid grid-cols-4 gap-4">
                             <div v-for="skill in playerSkills" :key="skill.id"
                                 @click="selectMove('player', skill.id)"
-                                class="skill-card border-2 rounded-lg p-2"
+                                class="skill-card p-4"
                                 :class="[skill.type, {disabled: !skill.can_use}]">
                                 <!-- Tooltip -->
                                 <div class="skill-tooltip">
-                                    <div class="font-bold text-amber-400 mb-1">{{ skill.name }}</div>
-                                    <div class="text-gray-300 mb-2">{{ skill.description }}</div>
-                                    <div class="text-gray-500">
+                                    <div class="font-bold text-amber-400 mb-2">{{ skill.name }}</div>
+                                    <div class="text-gray-300 mb-3">{{ skill.description }}</div>
+                                    <div class="text-gray-500 space-y-1">
                                         <div>类型: {{ getTypeName(skill.type) }}</div>
                                         <div>分类: {{ skill.category }}</div>
                                         <div>熟练度: Lv.{{ skill.mastery }}</div>
                                     </div>
                                 </div>
                                 
-                                <div class="flex items-center justify-between mb-1">
-                                    <span class="font-bold text-sm truncate">{{ skill.name }}</span>
-                                    <span class="text-xs px-1 py-0.5 rounded" :class="typeBadge(skill.type)">
+                                <div class="flex items-center justify-between mb-2">
+                                    <span class="font-bold">{{ skill.name }}</span>
+                                    <span class="text-xs px-2 py-1 rounded" :class="typeBadge(skill.type)">
                                         {{ getTypeName(skill.type) }}
                                     </span>
                                 </div>
-                                <div class="text-xs text-gray-400 truncate mb-1">{{ skill.description }}</div>
-                                <div class="flex justify-between text-xs">
+                                <div class="text-xs text-gray-400 mb-3 line-clamp-2">{{ skill.description }}</div>
+                                <div class="flex justify-between text-sm">
                                     <span>变 <span class="text-cyan-400">{{ skill.cost_bian }}</span></span>
                                     <span v-if="skill.cost_qi > 0">气 <span class="text-purple-400">{{ skill.cost_qi }}</span></span>
                                 </div>
                             </div>
                         </div>
-                        <div class="text-center text-xs text-gray-500 mt-2">
+                        
+                        <div class="text-center text-xs text-gray-500 mt-4">
                             💡 选择1个招式后将轮到敌人 | 或点击"确定出招"提前结束选招
                         </div>
                     </div>
                     
-                    <div v-else-if="currentActor === 'enemy' && !enemyState?.confirmed" class="text-center py-4">
-                        <div class="text-red-400 mb-3 text-lg">🎯 敌人回合</div>
-                        <div class="text-gray-400 text-sm mb-3">敌人正在思考下一步行动...</div>
-                        <button @click="enemyAISelect" 
-                            class="px-6 py-2 bg-red-600 hover:bg-red-500 rounded font-bold">
-                            ⚔️ 敌人行动 (AI)
+                    <!-- 敌人回合 -->
+                    <div v-else-if="currentActor === 'enemy' && !enemyState?.confirmed" class="text-center py-6">
+                        <div class="text-red-400 mb-4 text-xl">⚔ 敌人回合</div>
+                        <div class="text-gray-400 mb-4">敌人正在思考下一步行动...</div>
+                        <button @click="enemyAISelect" class="btn-danger px-8 py-3 rounded-lg font-bold text-lg">
+                            ⚔ 敌人行动 (AI)
                         </button>
                     </div>
                     
-                    <div v-else-if="playerState?.confirmed && enemyState?.confirmed" class="text-center py-4">
-                        <div class="text-amber-400 mb-3 text-lg">⚔️ 双方均已锁定,准备判定!</div>
-                        <div class="text-gray-400 text-sm mb-3">
+                    <!-- 双方锁定 - 准备判定 -->
+                    <div v-else-if="playerState?.confirmed && enemyState?.confirmed" class="text-center py-6">
+                        <div class="text-amber-400 mb-4 text-xl">⚔ 双方均已锁定，准备判定!</div>
+                        <div class="text-gray-400 mb-4">
                             {{ playerState?.name }}: {{ playerState?.selected_moves?.length }} 招 | 
                             {{ enemyState?.name }}: {{ enemyState?.selected_moves?.length }} 招
                         </div>
-                        <button @click="executeJudgment" class="px-8 py-3 bg-amber-600 hover:bg-amber-500 rounded-lg font-bold text-lg">
+                        <button @click="executeJudgment" class="btn-gold px-10 py-4 rounded-lg font-bold text-xl">
                             ⚡ 执行判定
                         </button>
                     </div>
                     
-                    <div v-else class="text-center py-4 text-gray-400">
+                    <!-- 等待状态 -->
+                    <div v-else class="text-center py-6 text-gray-400">
                         <div class="text-lg mb-2">⏳ 等待{{ currentActor === 'player' ? '你' : '敌人' }}行动...</div>
-                        <div class="text-sm">
-                            <span :class="playerState?.confirmed ? 'text-green-400' : 'text-gray-500'">
-                                {{ playerState?.confirmed ? '✓ 你已锁定' : '○ 等待你行动' }}
-                            </span>
-                            <span class="mx-2">|</span>
-                            <span :class="enemyState?.confirmed ? 'text-green-400' : 'text-gray-500'">
-                                {{ enemyState?.confirmed ? '✓ 敌人已锁定' : '○ 等待敌人行动' }}
-                            </span>
-                        </div>
                     </div>
                 </div>
             </div>
             
-            <div v-else-if="battlePhase === 'judging'" class="bg-gray-800 border-t border-gray-700 p-6 text-center">
-                <div class="text-xl text-amber-400 pulse-glow text-amber-400">判定中...</div>
+            <!-- 判定中 -->
+            <div v-else-if="battlePhase === 'judging'" class="ancient-border p-8 text-center flex-shrink-0">
+                <div class="calligraphy text-3xl text-amber-400 pulse-glow">判定中...</div>
             </div>
         </div>
     </div>
@@ -665,7 +753,6 @@
             const combatLogs = ref([]);
             const logContainer = ref(null);
             
-            // 属性分解数据
             const playerBreakdown = ref(null);
             const enemyBreakdown = ref(null);
             
@@ -722,7 +809,6 @@
                         combatLogs.value = [];
                         enemyReadResults.value = [];
                         
-                        // 添加初始日志
                         if (data.init_logs && data.init_logs.length > 0) {
                             combatLogs.value.push(...data.init_logs);
                         }
@@ -801,26 +887,28 @@
                         enemyState.value = data.enemy;
                         playerBreakdown.value = data.player_breakdown;
                         enemyBreakdown.value = data.enemy_breakdown;
-                        currentActor.value = data.current_actor;
                         combatLogs.value.push(...data.logs);
+                        currentActor.value = data.current_actor;
                         scrollToBottom();
-                        
-                        await readEnemyMoves();
-                    } else {
-                        alert(data.error);
                     }
                 } catch (e) {
-                    console.error('Confirm error:', e);
+                    console.error('Confirm moves error:', e);
                 }
             };
             
             const enemyAISelect = async () => {
-                if (Math.random() < 0.3 && enemyState.value?.selected_moves?.length > 0) {
-                    await confirmMoves('enemy');
+                const usable = enemySkills.value.filter(s => s.can_use);
+                if (usable.length > 0) {
+                    const chosen = usable[Math.floor(Math.random() * usable.length)];
+                    await selectMove('enemy', chosen.id);
                 } else {
-                    const usable = enemySkills.value.filter(s => s.can_use);
-                    if (usable.length > 0) {
-                        const chosen = usable[Math.floor(Math.random() * usable.length)];
+                    await confirmMoves('enemy');
+                }
+                
+                if (currentActor.value === 'enemy' && !enemyState.value?.confirmed) {
+                    const stillUsable = enemySkills.value.filter(s => s.can_use);
+                    if (stillUsable.length > 0) {
+                        const chosen = stillUsable[Math.floor(Math.random() * stillUsable.length)];
                         await selectMove('enemy', chosen.id);
                     } else {
                         await confirmMoves('enemy');
@@ -892,7 +980,7 @@
                                 actor: '系统',
                                 action: `第 ${roundNum.value} 回合开始`,
                                 details: { 
-                                    '先手': data.next_first_actor === 'player' ? playerState.value.name : enemyState.value.name
+                                    '先手': data.next_first_actor === 'player' ? playerState.value?.name : enemyState.value?.name
                                 }
                             });
                         }
@@ -907,43 +995,47 @@
             
             const resetGame = () => {
                 gamePhase.value = 'select';
+                battlePhase.value = 'prepare';
+                roundNum.value = 1;
                 battleEnd.value = false;
                 winner.value = null;
+                currentActor.value = 'player';
+                playerState.value = null;
+                enemyState.value = null;
+                combatLogs.value = [];
+                enemyReadResults.value = [];
             };
             
-            const getMomentumStatusClass = (momentumState) => {
-                const status = momentumState.status || '';
-                if (status.includes('顿悟')) return 'bg-purple-600';
-                if (status.includes('恐慌')) return 'bg-red-600';
-                if (status.includes('优势')) return 'bg-green-600';
-                if (status.includes('劣势')) return 'bg-orange-600';
-                return 'bg-gray-600';
+            // 辅助函数
+            const percent = (v, max) => `${Math.max(0, Math.min(100, (v || 0) / (max || 1) * 100))}%`;
+            const typeColor = (t) => ({ advance: 'text-red-400', retreat: 'text-blue-400', neutral: 'text-gray-400' }[t] || 'text-gray-400');
+            const typeBadge = (t) => ({
+                advance: 'bg-red-900/50 text-red-300 border border-red-500/30',
+                retreat: 'bg-blue-900/50 text-blue-300 border border-blue-500/30',
+                neutral: 'bg-gray-700/50 text-gray-300 border border-gray-500/30'
+            }[t] || 'bg-gray-700/50 text-gray-300');
+            const getTypeName = (t) => ({ advance: '进', retreat: '退', neutral: '中' }[t] || t);
+            const getAttrName = (a) => ({ li: '力', shen: '身', ti: '体', zhi: '智', jue: '觉', xin: '心' }[a] || a);
+            
+            const getMomentumStatusClass = (s) => {
+                if (!s) return 'bg-gray-700 text-gray-300';
+                if (s.includes('顿悟')) return 'bg-amber-900/50 text-amber-300 border border-amber-500/30';
+                if (s.includes('优势')) return 'bg-green-900/50 text-green-300 border border-green-500/30';
+                if (s.includes('劣势')) return 'bg-orange-900/50 text-orange-300 border border-orange-500/30';
+                if (s.includes('恐慌')) return 'bg-red-900/50 text-red-300 border border-red-500/30';
+                return 'bg-gray-700/50 text-gray-300';
             };
             
-            const getMomentumValueClass = (value) => {
-                if (value > 0.3) return 'text-green-400 font-bold';
-                if (value > 0) return 'text-green-300';
-                if (value < -0.3) return 'text-red-400 font-bold';
-                if (value < 0) return 'text-orange-400';
+            const getMomentumValueClass = (v) => {
+                if (v > 0.3) return 'text-green-400';
+                if (v < -0.3) return 'text-red-400';
                 return 'text-gray-300';
             };
             
-            const getAttrName = (attr) => {
-                const names = {
-                    'li': '力', 'shen': '身', 'ti': '体',
-                    'zhi': '智', 'jue': '觉', 'xin': '心'
-                };
-                return names[attr] || attr;
-            };
-            
-            const percent = (val, max) => Math.max(0, Math.min(100, ((val || 0) / (max || 1)) * 100));
-            const typeColor = (t) => ({advance: 'text-red-400', retreat: 'text-blue-400', neutral: 'text-gray-400'}[t] || 'text-gray-400');
-            const typeBadge = (t) => ({advance: 'bg-red-900/50 text-red-300', retreat: 'bg-blue-900/50 text-blue-300', neutral: 'bg-gray-700 text-gray-300'}[t] || 'bg-gray-700');
-            const getTypeName = (t) => ({advance: '进', retreat: '退', neutral: '中'}[t] || t);
             const getLogStyle = (log) => {
-                if (log.actor === player.value?.name) return 'bg-blue-900/20 border-l-2 border-blue-500';
+                if (log.actor === player.value?.name) return 'bg-sky-900/20 border-l-2 border-sky-500';
                 if (log.actor === enemy.value?.name) return 'bg-red-900/20 border-l-2 border-red-500';
-                return 'bg-gray-800/50';
+                return 'bg-gray-800/30';
             };
             const getPhaseStyle = (p) => ({
                 start: 'bg-amber-900/50 text-amber-300',

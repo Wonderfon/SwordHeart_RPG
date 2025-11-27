@@ -1,0 +1,246 @@
+# ============================================================
+# 剑之心 - 测试角色集合
+# 用于验证战力权重系统的不同类型
+# 保存为: data/characters/test_characters.yaml
+# ============================================================
+
+# ----------------------------------------------------------
+# 类型1: 极度怕死 (血权重2.5)
+# 用于测试: 残血时战力暴跌 → 势劣 → 恐慌崩溃
+# ----------------------------------------------------------
+- id: "test_coward"
+  name: "胆小鬼"
+  title: "怕死的刺客"
+  description: "血越少越怕,战力暴跌。"
+  
+  attributes:
+    li: 35
+    shen: 60
+    ti: 30
+    zhi: 40
+    jue: 50
+    xin: 25     # 低心,易恐慌
+  
+  resources:
+    xue: 60
+    xue_max: 60
+    qi: 100
+    qi_max: 100
+    bian_max: 10
+  
+  combat_power_weights:
+    li: 1.5
+    shen: 1.8
+    ti: 0.5
+    zhi: 0.8
+    jue: 0.8
+    xin: 0.2
+    xue: 2.5    # 极高! 血60→30,战力-75
+    qi: 0.4
+  
+  knowledge_tags: ["暗器", "轻功"]
+  tags: ["刺客", "怕死"]
+  mastery:
+    skill_swift_thrust: 10
+    skill_guard: 5
+
+# ----------------------------------------------------------
+# 类型2: 悍不畏死 (血权重0.05)
+# 用于测试: 残血时战力几乎不降 → 势稳 → 配合高心顿悟
+# ----------------------------------------------------------
+- id: "test_berserker"
+  name: "疯虎"
+  title: "悍不畏死的狂战士"
+  description: "血越少越兴奋,完全不在乎生死。"
+  
+  attributes:
+    li: 60
+    shen: 20
+    ti: 70
+    zhi: 10
+    jue: 15
+    xin: 80     # 高心,逆境爆发
+  
+  resources:
+    xue: 140
+    xue_max: 140
+    qi: 60
+    qi_max: 60
+    bian_max: 8
+  
+  combat_power_weights:
+    li: 2.5
+    shen: 0.5
+    ti: 1.5
+    zhi: 0.2
+    jue: 0.2
+    xin: 1.0
+    xue: 0.05   # 极低! 血140→20,战力只-6
+    qi: 0.1
+  
+  knowledge_tags: ["虎形拳", "外家功夫"]
+  tags: ["狂战士", "悍不畏死", "越战越勇"]
+  mastery:
+    skill_wild_swing: 12
+    skill_basic_punch: 10
+
+# ----------------------------------------------------------
+# 类型3: 气宗高手 (气权重1.8)
+# 用于测试: 气少时战力暴跌 → 必须保持高气量
+# ----------------------------------------------------------
+- id: "test_qi_master"
+  name: "云游子"
+  title: "气宗高手"
+  description: "完全依赖内力,气尽则战力全失。"
+  
+  attributes:
+    li: 25
+    shen: 45
+    ti: 40
+    zhi: 55
+    jue: 60
+    xin: 70
+  
+  resources:
+    xue: 80
+    xue_max: 80
+    qi: 150
+    qi_max: 150
+    bian_max: 10
+  
+  combat_power_weights:
+    li: 0.8
+    shen: 1.2
+    ti: 0.6
+    zhi: 1.0
+    jue: 1.0
+    xin: 0.8
+    xue: 0.3
+    qi: 1.8     # 极高! 气150→50,战力-180
+  
+  knowledge_tags: ["气功", "内功", "太极剑法"]
+  tags: ["气宗", "以气御剑"]
+  mastery:
+    skill_taiji_guard: 8
+    skill_meditate: 10
+    skill_crane_wings: 7
+
+# ----------------------------------------------------------
+# 类型4: 外家刀客 (气权重0.1)
+# 用于测试: 气少时战力几乎不降 → 不依赖内力
+# ----------------------------------------------------------
+- id: "test_external_martial"
+  name: "铁牛"
+  title: "外家力士"
+  description: "纯粹的外家功夫,不依赖内力。"
+  
+  attributes:
+    li: 65
+    shen: 25
+    ti: 75
+    zhi: 15
+    jue: 20
+    xin: 45
+  
+  resources:
+    xue: 150
+    xue_max: 150
+    qi: 50
+    qi_max: 50
+    bian_max: 6
+  
+  combat_power_weights:
+    li: 2.5     # 极度依赖力量
+    shen: 0.6
+    ti: 1.8     # 依赖体质
+    zhi: 0.2
+    jue: 0.3
+    xin: 0.5
+    xue: 0.8
+    qi: 0.1     # 极低! 气50→10,战力只-4
+  
+  knowledge_tags: ["外家功夫", "虎形拳"]
+  tags: ["力士", "外家"]
+  mastery:
+    skill_basic_punch: 12
+    skill_wild_swing: 10
+
+# ----------------------------------------------------------
+# 类型5: 高观察力角色 (测试观察准确度)
+# 用于测试: 观察误差小 → 势判断准确
+# ----------------------------------------------------------
+- id: "test_observer"
+  name: "明眼人"
+  title: "洞察大师"
+  description: "观察力极强,几乎看穿一切。"
+  
+  attributes:
+    li: 30
+    shen: 35
+    ti: 40
+    zhi: 80     # 智极高
+    jue: 85     # 觉极高
+    xin: 60
+  
+  resources:
+    xue: 80
+    xue_max: 80
+    qi: 100
+    qi_max: 100
+    bian_max: 10
+  
+  combat_power_weights:
+    li: 1.2
+    shen: 1.0
+    ti: 0.8
+    zhi: 1.5    # 智影响战力(观察力本身就是战力)
+    jue: 1.5
+    xin: 0.6
+    xue: 0.8
+    qi: 0.6
+  
+  knowledge_tags: ["太极剑法", "蜀山剑法", "气功", "内功"]
+  tags: ["洞察", "智者"]
+  mastery:
+    skill_taiji_guard: 10
+    skill_basic_slash: 8
+
+# ----------------------------------------------------------
+# 类型6: 低观察力角色 (测试观察误差大)
+# 用于测试: 观察误差大 → 势判断失准 → 双方都觉得优势
+# ----------------------------------------------------------
+- id: "test_blind"
+  name: "睁眼瞎"
+  title: "愚钝的莽夫"
+  description: "观察力极差,经常误判形势。"
+  
+  attributes:
+    li: 50
+    shen: 30
+    ti: 60
+    zhi: 5      # 智极低
+    jue: 8      # 觉极低
+    xin: 40
+  
+  resources:
+    xue: 120
+    xue_max: 120
+    qi: 60
+    qi_max: 60
+    bian_max: 8
+  
+  combat_power_weights:
+    li: 1.8
+    shen: 0.8
+    ti: 1.2
+    zhi: 0.2
+    jue: 0.2
+    xin: 0.3
+    xue: 1.0
+    qi: 0.5
+  
+  knowledge_tags: []
+  tags: ["愚钝", "莽夫"]
+  mastery:
+    skill_basic_punch: 8
+    skill_wild_swing: 6

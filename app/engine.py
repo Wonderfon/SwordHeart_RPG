@@ -650,9 +650,11 @@ class CombatEngine:
         计算战斗力(个性化)
         
         关键改进:
-        - 不同角色对血、气、力、身等有不同的权重
-        - 血和气的当前值会影响战力评估
-        - 通过combat_power_weights配置个性化
+        - 血、气、力、身等都是独立因素
+        - 每个因素都有自己的权重
+        - 不同角色的权重配置不同
+        
+        公式: 战力 = 力×w1 + 身×w2 + 体×w3 + 血×w4 + 气×w5 + ...
         """
         # 获取角色的战力权重配置
         weights = getattr(char, 'combat_power_weights', None)
@@ -674,14 +676,14 @@ class CombatEngine:
                 'zhi': 0.5,
                 'jue': 0.5,
                 'xin': 0.3,
-                'xue_ratio': 0.8,  # 血量比例的权重
-                'qi_ratio': 0.5    # 气量比例的权重
+                'xue': 0.8,  # 当前血量的权重
+                'qi': 0.5    # 当前气量的权重
             }
         
         attrs = char.attributes
         power = 0
         
-        # 基础属性贡献
+        # 属性贡献
         power += (attrs.li or 0) * weight_dict.get('li', 1.5)
         power += (attrs.shen or 0) * weight_dict.get('shen', 1.2)
         power += (attrs.ti or 0) * weight_dict.get('ti', 1.0)
@@ -689,18 +691,15 @@ class CombatEngine:
         power += (attrs.jue or 0) * weight_dict.get('jue', 0.5)
         power += (attrs.xin or 0) * weight_dict.get('xin', 0.3)
         
-        # 血和气的当前状态影响
+        # 资源当前值贡献(关键!)
         if state:
-            xue_ratio = state.xue / max(1, state.xue_max)
-            qi_ratio = state.qi / max(1, state.qi_max)
-            
-            # 血量比例影响(怕死的人这个权重会很高)
-            xue_weight = weight_dict.get('xue_ratio', 0.8)
-            power *= (1 + (xue_ratio - 0.5) * xue_weight)
-            
-            # 气量比例影响
-            qi_weight = weight_dict.get('qi_ratio', 0.5)
-            power *= (1 + (qi_ratio - 0.5) * qi_weight)
+            power += state.xue * weight_dict.get('xue', 0.8)
+            power += state.qi * weight_dict.get('qi', 0.5)
+        else:
+            # 如果没有state,使用最大值
+            resources = char.resources or DynamicObject()
+            power += (resources.xue_max or 100) * weight_dict.get('xue', 0.8)
+            power += (resources.qi_max or 80) * weight_dict.get('qi', 0.5)
         
         return max(1.0, power)
     
@@ -1167,16 +1166,22 @@ class CombatEngine:
         # 10. 心的成长判定
         xin_threshold = get_formula("xin_growth_threshold") or -0.5
         xin_chance = get_formula("xin_growth_chance") or 0.15
+        xin_amount = get_formula("xin_growth_amount") or 1
         
         if player_state.momentum_state.raw_momentum < xin_threshold:
             has_advance = any(m.skill_type == "advance" for m in player_state.selected_moves)
             if has_advance and random.random() < xin_chance:
+                old_xin = player_char.attributes.xin
+                player_char.attributes.xin = old_xin + xin_amount
                 player_state.xin_growth_pending = True
                 logs.append(CombatLog(
                     phase="growth",
                     actor=player_state.name,
                     action="磨练剑心",
-                    details={"说明": "逆境中挺身而出,心性得到磨练"}
+                    details={
+                        "说明": "逆境中挺身而出,心性得到磨练",
+                        "心": f"{old_xin} → {player_char.attributes.xin}"
+                    }
                 ))
         
         return player_state, enemy_state, logs
@@ -1329,6 +1334,7 @@ class CombatEngine:
 战力权重配置示例:
 
 # 普通角色(默认)
+# 战力 = 力×1.5 + 身×1.2 + 体×1.0 + 智×0.5 + 觉×0.5 + 心×0.3 + 血×0.8 + 气×0.5
 combat_power_weights:
   li: 1.5
   shen: 1.2
@@ -1336,10 +1342,12 @@ combat_power_weights:
   zhi: 0.5
   jue: 0.5
   xin: 0.3
-  xue_ratio: 0.8  # 血量比例权重
-  qi_ratio: 0.5   # 气量比例权重
+  xue: 0.8    # 血量权重(血少直接降低战力)
+  qi: 0.5     # 气量权重
 
-# 怕死的角色(血量影响极大)
+# 怕死的角色(血量权重极高)
+# 战力 = ... + 血×2.5 + 气×0.4
+# 血从100降到50 → 战力直接-125!
 combat_power_weights:
   li: 1.5
   shen: 1.2
@@ -1347,30 +1355,34 @@ combat_power_weights:
   zhi: 0.5
   jue: 0.5
   xin: 0.3
-  xue_ratio: 2.0  # 血少时战力评估暴跌!
-  qi_ratio: 0.5
+  xue: 2.5    # 极高! 血少战力暴跌
+  qi: 0.4
 
-# 悍不畏死的角色(血量影响小)
+# 悍不畏死的角色(血量权重极低)
+# 战力 = 力×2.5 + ... + 血×0.05 + 气×0.1
+# 血从140降到20 → 战力只-6!
 combat_power_weights:
-  li: 1.8
-  shen: 1.0
-  ti: 0.5
-  zhi: 0.3
-  jue: 0.5
-  xin: 0.8
-  xue_ratio: 0.2  # 血少也不怕!
-  qi_ratio: 0.3
+  li: 2.5
+  shen: 0.5
+  ti: 1.5
+  zhi: 0.2
+  jue: 0.2
+  xin: 1.0
+  xue: 0.05   # 极低! 血少几乎不影响
+  qi: 0.1
 
-# 依赖内力的角色(气量影响大)
+# 依赖内力的角色(气量权重极高)
+# 战力 = ... + 血×0.3 + 气×2.0
+# 气从150降到50 → 战力直接-200!
 combat_power_weights:
-  li: 1.0
-  shen: 1.5
+  li: 0.8
+  shen: 1.2
   ti: 0.8
-  zhi: 0.8
-  jue: 0.8
+  zhi: 1.0
+  jue: 1.0
   xin: 0.5
-  xue_ratio: 0.6
-  qi_ratio: 1.5  # 气少战力大减!
+  xue: 0.3
+  qi: 2.0     # 极高! 气少战力暴跌
 """
 
 

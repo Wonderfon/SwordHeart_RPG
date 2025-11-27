@@ -593,11 +593,12 @@ async def init_combat(request: InitCombatRequest):
         "init_logs": init_logs  # 初始日志
     }
 
+
 @app.post("/api/combat/select_move")
 async def select_move(request: SelectMoveRequest):
     """
-    选择招式（真正的交替选招）
-    关键：选1招后立即切换行动者
+    选择招式(真正的交替选招)
+    关键:选1招后立即切换行动者
     """
     try:
         from .engine import SelectedMove
@@ -605,11 +606,11 @@ async def select_move(request: SelectMoveRequest):
         actor = request.actor
         current_actor = request.current_actor
         
-        # ❗ 验证：只有当前行动者才能选招
+        # ● 验证:只有当前行动者才能选招
         if actor != current_actor:
             return {
                 "success": False,
-                "error": f"现在不是你的回合（当前行动者: {current_actor}）",
+                "error": f"现在不是你的回合!(当前行动者: {current_actor})",
                 "player": request.player_state,
                 "enemy": request.enemy_state,
                 "current_actor": current_actor
@@ -620,11 +621,14 @@ async def select_move(request: SelectMoveRequest):
         enemy_state = _rebuild_combatant_state(request.enemy_state)
         
         # 获取角色和招式
+        player_char = get_character(request.player_state['char_id'])
+        enemy_char = get_character(request.enemy_state['char_id'])
+        
         if actor == "player":
-            char = get_character(request.player_state['char_id'])
+            char = player_char
             state = player_state
         else:
-            char = get_character(request.enemy_state['char_id'])
+            char = enemy_char
             state = enemy_state
         
         skill = get_skill(request.skill_id)
@@ -649,24 +653,24 @@ async def select_move(request: SelectMoveRequest):
         # 更新对应状态
         if actor == "player":
             player_state = state
-            player_char = char
-            enemy_char = get_character(request.enemy_state['char_id'])
         else:
             enemy_state = state
-            enemy_char = char
-            player_char = get_character(request.player_state['char_id'])
         
         # 获取双方可用招式
         player_skills = combat_engine.get_available_skills(player_state, player_char)
         enemy_skills = combat_engine.get_available_skills(enemy_state, enemy_char)
         
-        # ❗❗❗ 关键改动：选招后立即切换行动者
+        # 计算属性分解
+        player_breakdown = combat_engine.get_attribute_breakdown(player_char, player_state)
+        enemy_breakdown = combat_engine.get_attribute_breakdown(enemy_char, enemy_state)
+        
+        # ●●● 关键改动:选招后立即切换行动者
         next_actor = "enemy" if actor == "player" else "player"
         
-        # 检查对方是否已经锁定（变值耗尽或已确定）
+        # 检查对方是否已经锁定(变值耗尽或已确定)
         opponent_state = enemy_state if actor == "player" else player_state
         if opponent_state.confirmed or opponent_state.bian < 0.5:
-            # 对方已锁定，继续当前玩家行动
+            # 对方已锁定,继续当前玩家行动
             next_actor = actor
         
         return {
@@ -675,8 +679,10 @@ async def select_move(request: SelectMoveRequest):
             "enemy": enemy_state.to_dict(),
             "player_skills": player_skills,
             "enemy_skills": enemy_skills,
+            "player_breakdown": player_breakdown,
+            "enemy_breakdown": enemy_breakdown,
             "logs": [log.to_dict() for log in logs],
-            "current_actor": next_actor,  # ❗ 立即切换行动者
+            "current_actor": next_actor,  # ● 立即切换行动者
             "both_locked": player_state.confirmed and enemy_state.confirmed
         }
     
@@ -686,22 +692,21 @@ async def select_move(request: SelectMoveRequest):
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=str(e))
 
-
 @app.post("/api/combat/confirm")
 async def confirm_moves(request: ConfirmMovesRequest):
     """
-    确定出招（标记不再选招）
-    确认后也要切换行动者（除非双方都已确定）
+    确定出招(标记不再选招)
+    确认后也要切换行动者(除非双方都已确定)
     """
     try:
         actor = request.actor
         current_actor = request.current_actor
         
-        # ❗ 验证：只有当前行动者才能确认
+        # ● 验证:只有当前行动者才能确认
         if actor != current_actor:
             return {
                 "success": False,
-                "error": f"现在不是你的回合（当前行动者: {current_actor}）",
+                "error": f"现在不是你的回合!(当前行动者: {current_actor})",
                 "player": request.player_state,
                 "enemy": request.enemy_state,
                 "current_actor": current_actor
@@ -709,6 +714,9 @@ async def confirm_moves(request: ConfirmMovesRequest):
         
         player_state = _rebuild_combatant_state(request.player_state)
         enemy_state = _rebuild_combatant_state(request.enemy_state)
+        
+        player_char = get_character(request.player_state['char_id'])
+        enemy_char = get_character(request.enemy_state['char_id'])
         
         if actor == "player":
             player_state, logs = combat_engine.confirm_moves(player_state)
@@ -718,9 +726,13 @@ async def confirm_moves(request: ConfirmMovesRequest):
         # 检查双方是否都已确定
         both_confirmed = player_state.confirmed and enemy_state.confirmed
         
-        # ❗ 关键逻辑：确定后切换到对方（除非双方都已确定）
+        # 计算属性分解
+        player_breakdown = combat_engine.get_attribute_breakdown(player_char, player_state)
+        enemy_breakdown = combat_engine.get_attribute_breakdown(enemy_char, enemy_state)
+        
+        # ● 关键逻辑:确定后切换到对方(除非双方都已确定)
         if both_confirmed:
-            next_actor = current_actor  # 双方都确定，保持不变，等待判定
+            next_actor = current_actor  # 双方都确定,保持不变,等待判定
         else:
             next_actor = "enemy" if actor == "player" else "player"
         
@@ -728,10 +740,12 @@ async def confirm_moves(request: ConfirmMovesRequest):
             "success": True,
             "player": player_state.to_dict(),
             "enemy": enemy_state.to_dict(),
+            "player_breakdown": player_breakdown,
+            "enemy_breakdown": enemy_breakdown,
             "logs": [log.to_dict() for log in logs],
             "both_confirmed": both_confirmed,
             "ready_for_judgment": both_confirmed,
-            "current_actor": next_actor  # ❗ 切换行动者
+            "current_actor": next_actor  # ● 切换行动者
         }
     
     except Exception as e:
@@ -739,7 +753,6 @@ async def confirm_moves(request: ConfirmMovesRequest):
         import traceback
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=str(e))
-
 
 @app.post("/api/combat/read_move")
 async def read_move(request: ReadMoveRequest):
